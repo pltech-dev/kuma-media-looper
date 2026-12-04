@@ -13,6 +13,7 @@ no desktop needed.
 - Uploads through the browser with automatic conversion
 - Player status: screen mode, source, frame rate, decoding, dropped frames, CPU temperature
 - OSC control with optional feedback
+- Found automatically on the local network (mDNS / Bonjour)
 
 ## Requirements
 
@@ -26,11 +27,17 @@ Tested on a Pi 4 Model B 2 GB with Raspberry Pi OS Lite (trixie). Pi 5 is accept
 3. On the Pi run `bash install.sh`. It installs the player, the service and USB auto-mount.
 4. Optional: `bash harden.sh`, then reboot (quiet boot, unneeded services off).
 
-Open `http://<pi-address>:8080`. The looper starts automatically at boot.
+Open `http://pilooper-<hostname>.local:8080` (or `http://<pi-address>:8080`). The looper starts automatically at boot.
 
 > The web UI and OSC have **no authentication**. Use it only on a trusted network.
 
 Power cuts: uploaded media sits on the SD card, so use a good card, or keep media on a USB drive.
+
+## Discovery (mDNS / Bonjour)
+
+The looper announces itself on the local network as `Pi Media Looper (<hostname>)` with the services
+`_pimedialooper._tcp` (web UI, TXT record `osc` = OSC port), `_http._tcp` and `_osc._udp`.
+On a Mac: `dns-sd -B _pimedialooper._tcp`. Disable with `"mdns": false` in `config.json`.
 
 ## Media and groups
 

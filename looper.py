@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -24,6 +25,7 @@ DEFAULTS = {
     "media_dir": str(BASE / "media"),
     "web_port": 8080,
     "osc_port": 9000,
+    "mdns": True,                  # announce the web UI and OSC on the local network (Bonjour)
     "osc_feedback": None,          # e.g. ["192.168.1.50", 9001] -> sends /status messages
     "mode": "all",                 # "all" = loop whole playlist, "one" = loop current file
     "volume": 100,
@@ -968,6 +970,65 @@ def start_osc():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
+# ---------------- mDNS / Bonjour ----------------
+def lan_addresses():
+    import ifaddr
+    return sorted({ip.ip for a in ifaddr.get_adapters() for ip in a.ips
+                   if ip.is_IPv4 and not ip.ip.startswith(("127.", "169.254."))})
+
+
+def mdns_services(host, addresses):
+    from zeroconf import ServiceInfo
+    label = f"Pi Media Looper ({host})"
+    server = f"pilooper-{host}.local."               # own name: never clashes with the system's <host>.local
+    wanted = (("_pimedialooper._tcp.local.", cfg["web_port"], {"path": "/", "osc": str(cfg["osc_port"])}),
+              ("_http._tcp.local.", cfg["web_port"], {"path": "/"}),
+              ("_osc._udp.local.", cfg["osc_port"], {}))
+    return [ServiceInfo(kind, f"{label}.{kind}", port=int(port), properties=props, server=server,
+                        parsed_addresses=addresses) for kind, port, props in wanted]
+
+
+_mdns = {"zc": None}
+
+
+def stop_mdns():
+    zc, _mdns["zc"] = _mdns["zc"], None
+    if zc:
+        zc.close()                                    # also says goodbye, so browsers drop the entry
+
+
+def mdns_watcher():
+    """Announce the looper, and announce again whenever the network address changes."""
+    try:
+        from zeroconf import IPVersion, Zeroconf
+    except ImportError:
+        print("mDNS off: run  venv/bin/pip install -r requirements.txt", file=sys.stderr)
+        return
+    host = re.sub(r"[^A-Za-z0-9-]", "-", socket.gethostname().split(".")[0])[:30]
+    announced = []
+    while True:
+        try:
+            addresses = lan_addresses()
+            if addresses != announced:
+                stop_mdns()
+                if addresses:
+                    zc = _mdns["zc"] = Zeroconf(ip_version=IPVersion.V4Only)
+                    for info in mdns_services(host, addresses):
+                        zc.register_service(info, allow_name_change=True)
+                    print(f"mDNS: http://pilooper-{host}.local:{cfg['web_port']}  ({', '.join(addresses)})")
+                announced = addresses
+        except Exception as e:                        # network not ready yet: try again
+            print("mDNS:", repr(e), file=sys.stderr)
+            stop_mdns()
+            announced = []
+        time.sleep(15)
+
+
+def on_terminate(*_):
+    stop_mdns()
+    sys.exit(0)
+
+
 # ---------------- Web ----------------
 app = Flask(__name__, static_folder=str(BASE / "static"))
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 ** 3
@@ -1056,6 +1117,9 @@ def main():
     threading.Thread(target=display_watcher, daemon=True).start()
     threading.Thread(target=scaling_watcher, daemon=True).start()
     threading.Thread(target=usb_watcher, daemon=True).start()
+    if cfg["mdns"]:
+        signal.signal(signal.SIGTERM, on_terminate)
+        threading.Thread(target=mdns_watcher, daemon=True).start()
     if cfg["autoplay"]:
         load_playlist(0)
     print(f"Web UI: http://0.0.0.0:{cfg['web_port']}  OSC: udp/{cfg['osc_port']}")
