@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pi Media Looper</title>
+<style>
+:root{color-scheme:dark;--bg:#0e0f11;--panel:#17181b;--panel2:#1f2125;--line:#2b2e33;--txt:#e9eaec;--dim:#8a9099;--blue:#139ce0;--orange:#f2a31b;--green:#39d353;--red:#d9453a}
+*{box-sizing:border-box}
+body{font:14px/1.35 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--txt);margin:0}
+button,select,input{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 14px;cursor:pointer}
+button:hover{border-color:#4a4f57}button:active{filter:brightness(1.3)}
+button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.logo{font-weight:800;letter-spacing:.04em;font-size:18px;border-left:5px solid var(--orange);padding-left:10px;line-height:1.05}
+.logo small{display:block;font-size:10px;color:var(--dim);font-weight:600;letter-spacing:.2em}
+.host{margin-left:auto;text-align:right;color:var(--dim);font-size:12px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--red);margin-right:6px}.dot.ok{background:var(--green)}
+.banner{display:none;background:#5a1f1f;padding:10px 16px}
+.tabs{display:flex;gap:2px;padding:10px 16px 0;overflow-x:auto;background:var(--panel)}
+.tabs button{border-radius:6px 6px 0 0;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button.on{background:var(--bg);color:var(--blue);border-color:var(--line) var(--line) var(--blue)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:14px 16px;max-width:1300px;margin:auto}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:14px}
+.stat{display:grid;grid-template-columns:100px minmax(0,1fr);gap:4px 10px;margin:0;font-size:13px}.stat dt{color:var(--dim)}.stat dd{margin:0;font-variant-numeric:tabular-nums}.stat dd.warn{color:var(--orange)}
+h2{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:0 0 10px}
+.now{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.name{flex:1;min-width:180px;border:1px solid var(--orange);border-radius:4px;background:#000;padding:10px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tc{font:700 30px ui-monospace,Menlo,monospace;color:var(--blue);font-variant-numeric:tabular-nums}
+.tc small{font-size:13px;color:var(--dim);margin-left:8px}
+#bar{height:10px;background:#000;border-radius:5px;margin:12px 0 1px;cursor:pointer;overflow:hidden}
+#fill{height:100%;background:var(--blue);width:0}
+#bar{position:relative}#cutl,#cutr{position:absolute;top:0;bottom:0;background:rgba(0,0,0,.75);width:0}#cutl{left:0;border-right:2px solid var(--orange)}#cutr{right:0;border-left:2px solid var(--orange)}
+#cutl.off,#cutr.off{border:0}
+#marks{position:relative;height:20px;margin:0}
+.mk{position:absolute;top:0;width:30px;height:22px;margin-left:-15px;cursor:ew-resize;touch-action:none}
+.mk::after{content:'';position:absolute;left:7px;top:2px;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:14px solid var(--orange)}
+.mk:hover::after,.mk.drag::after{border-bottom-color:#ffd27a}
+#trim{display:flex;justify-content:space-between;align-items:center;margin:0 0 12px;font-size:12px;color:var(--dim)}
+#trim b{color:var(--orange);font-variant-numeric:tabular-nums}#trim button{padding:3px 10px;font-size:12px}
+.transport{display:flex;gap:8px;flex-wrap:wrap}
+.transport button{min-width:58px;height:46px;font-size:18px}
+.transport .play{min-width:90px;background:#1d5f2c;border-color:#2c8a41}
+.transport .mode{font-size:13px;margin-left:auto}
+.cue.dragging{opacity:.4}.cue.target{box-shadow:inset 0 2px 0 var(--blue)}.cue{cursor:grab}
+.move{display:flex;flex-direction:column;gap:2px}.move button{padding:0 8px;font-size:10px;line-height:19px}.move button:disabled{opacity:.25;cursor:default}
+.cue{display:grid;grid-template-columns:38px 76px 64px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:7px 4px;border-bottom:1px solid var(--line)}
+.cue.cur{background:var(--panel2)}
+.num{background:#000;border-radius:4px;text-align:center;padding:7px 0;font-weight:700}
+.cur .num{background:var(--orange);color:#000}
+.thumb{width:76px;height:44px;background:#000;border-radius:4px;object-fit:contain}
+.cue .go{font-weight:800;letter-spacing:.06em}.cur .go{background:#1d5f2c;border-color:#2c8a41}
+.fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fname small{display:block;color:var(--dim);font-size:11px;text-transform:uppercase}
+.del{background:none;border:0;color:var(--dim)}.del:hover{color:var(--red)}
+@media(max-width:520px){.cue .thumb{display:none}.cue{grid-template-columns:30px 54px minmax(0,1fr) auto auto}}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.head h2{margin:0}
+#drop{border:1px dashed var(--line);border-radius:6px;color:var(--dim);text-align:center;padding:16px;margin-top:10px;cursor:pointer}
+#drop.over{border-color:var(--blue);color:var(--blue)}
+#upst{color:var(--orange);margin-top:8px;overflow-wrap:anywhere}
+.field{display:grid;grid-template-columns:86px minmax(0,1fr);gap:10px;align-items:center;margin-bottom:12px}
+.field>label{color:var(--dim)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
+.seg.grid3{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
+.seg button{padding:8px 4px;font-size:13px}
+select,input[type=number]{background:#000;border:1px solid var(--line);border-radius:6px;padding:8px;width:100%}
+input[type=range]{width:100%;accent-color:var(--blue)}
+.custom{display:grid;grid-template-columns:1.2fr auto 1fr auto .8fr;gap:4px;align-items:center}
+.custom input[type=number]{padding:8px 2px;text-align:center;min-width:0;appearance:textfield;-moz-appearance:textfield}
+.custom input::-webkit-inner-spin-button{-webkit-appearance:none}
+.slider{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:center}
+.slider span{color:var(--dim);text-align:right;font-size:12px}
+.hint{color:var(--dim);font-size:11px;margin:0 0 12px 96px}
+#cust .custom{margin-top:10px}
+#resmsg{display:none;color:var(--orange);margin-top:10px;font-size:13px}
+code{display:block;background:#000;border-radius:6px;padding:8px;margin-top:6px;user-select:all;overflow-wrap:anywhere;font-size:12px}
+details summary{cursor:pointer;color:var(--dim)}
+</style></head><body>
+<header>
+  <div class="logo">PI MEDIA LOOPER<small>VIDEO · IMAGES · USB · OSC</small></div>
+  <div class="host"><span class="dot" id="dot"></span><span id="hostn"></span><br><span id="state">connecting…</span></div>
+</header>
+<div class="banner" id="nodisp">⚠ No display detected on HDMI. Connect a screen, playback starts automatically.</div>
+<nav class="tabs" id="groups"></nav>
+<main>
+ <section>
+  <div class="box">
+    <div class="now"><div class="name" id="now">–</div><div class="tc"><span id="tc">00:00:00</span><small id="dur"></small></div></div>
+    <div id="bar"><div id="fill"></div><div id="cutl"></div><div id="cutr"></div></div>
+    <div id="marks"><div class="mk" id="min" title="IN - drag (double-click: reset)"></div><div class="mk" id="mout" title="OUT - drag (double-click: reset)"></div></div>
+    <div id="trim"><span>IN <b id="tinv"></b></span><button id="treset" onclick="a('trim',null)">Reset</button><span>OUT <b id="toutv"></b></span></div>
+    <div class="transport">
+      <button onclick="a('prev')" title="Previous">⏮︎</button>
+      <button class="play" id="pp" onclick="a('toggle')" title="Play / pause">▶︎</button>
+      <button onclick="a('stop')" title="Stop">⏹︎</button>
+      <button onclick="a('next')" title="Next">⏭︎</button>
+      <button class="mode" id="mode" onclick="a('mode',S.mode==='one'?'all':'one')">Loop all</button>
+    </div>
+  </div>
+  <div class="box">
+    <div class="head"><h2 id="ltitle">Playlist</h2><div><button id="delg" style="display:none">Delete group</button> <button id="add" onclick="$('up').click()">＋ Add media</button></div></div>
+    <input id="up" type="file" multiple hidden onchange="upload(this.files);this.value=''">
+    <div id="upst"></div>
+    <div id="files" style="margin-top:8px"></div>
+    <div id="drop" onclick="$('up').click()">Drop video or images here</div>
+  </div>
+ </section>
+ <aside>
+  <div class="box"><h2>Player status</h2>
+    <dl class="stat"><dt>Screen</dt><dd id="stscr">–</dd><dt>Source</dt><dd id="stsrc">–</dd><dt>Frame rate</dt><dd id="stfps">–</dd><dt>Decoding</dt><dd id="stdec">–</dd><dt>Dropped</dt><dd id="stdrop">–</dd><dt>CPU temp</dt><dd id="sttemp">–</dd></dl>
+  </div>
+  <div class="box"><h2>Picture</h2>
+    <div class="field"><label>Rotation</label><div class="seg" id="rot"></div></div>
+    <div class="field"><label>Scaling</label><div class="seg grid3" id="scal"></div></div>
+    <div class="field"><label>Image time</label><div class="slider"><input type="number" id="imgt" min="1" max="3600" step="1" onchange="a('imagetime',+this.value)"><span>sec</span></div></div>
+    <div class="field" style="margin-bottom:4px"><label>Crossfade</label><div class="slider"><input type="number" id="xf" min="0" max="5" step="0.1" onchange="a('crossfade',+this.value)"><span>sec</span></div></div>
+    <div class="hint">Crossfade works for USB folders that contain only images (0 = off).</div>
+    <div class="field"><label>Fade black</label><div class="slider"><input type="range" id="fade" min="0" max="3" step="0.1" onchange="a('fade',+this.value)"><span id="fadev"></span></div></div>
+    <div class="field" style="margin:0"><label>Volume</label><div class="slider"><input type="range" id="vol" min="0" max="130" onchange="a('volume',+this.value)"><span id="volv"></span></div></div>
+  </div>
+  <div class="box"><h2>Output</h2>
+    <div class="field"><label>Resolution</label><select id="res" onchange="setRes(this.value)"></select></div>
+    <div class="hint" id="resnow" style="display:none"></div>
+    <div class="field"><label>USB drive</label><div class="seg" id="usbres"><button data-v="1" onclick="a('usbres',1)" title="switch the screen to the size of the files on the drive">Match files</button><button data-v="0" onclick="a('usbres',0)" title="always use the resolution above">Keep mine</button></div></div>
+    <div class="field"><label>Direct H.265</label><div class="seg" id="direct"><button data-v="0" onclick="a('direct',0)">Off</button><button data-v="1" onclick="a('direct',1)" title="smooth wide / 50 fps H.265; rotation and fade may not apply">On</button></div></div>
+    <details id="cust"><summary>Custom resolution</summary>
+      <div class="custom"><input id="cw" type="number" value="3456" aria-label="width"><span>×</span><input id="ch" type="number" value="960" aria-label="height"><span>@</span><input id="cr" type="number" value="50" aria-label="refresh rate"></div>
+      <button style="width:100%;margin-top:8px" onclick="setRes($('cw').value+'x'+$('ch').value+'@'+$('cr').value)">Apply</button>
+      <div id="resmsg">This mode is not enabled on the Pi yet. Run once on your computer (the Pi reboots):<code id="rescmd"></code></div>
+    </details>
+  </div>
+  <div class="box"><details><summary>OSC control · UDP 9000</summary>
+    <code>/play [index|name]<br>/pause /toggle /stop<br>/next /prev /restart<br>/seek sec<br>/in sec /out sec /trim (reset)<br>/group index|name|usb<br>/mode all|one<br>/rotate [0|90|180|270]<br>/scaling fit|fillh|fillv|stretch|fill|native<br>/resolution auto|WxH@Hz<br>/direct 0|1<br>/imagetime sec /crossfade sec<br>/fade sec<br>/volume 0-130</code>
+  </details></div>
+ </aside>
+</main>
+<script>
+let S={},sig='';
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const tc=t=>{t=Math.max(0,Math.floor(t||0));return [t/3600,t/60%60,t%60].map(v=>String(Math.floor(v)).padStart(2,'0')).join(':')};
+async function a(act,arg){const r=await fetch('/api/'+act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({arg})});S=await r.json();render()}
+async function poll(){try{const t=performance.now(),r=await (await fetch('/api/status')).json();r.at=(t+performance.now())/2;S=r;render()}catch(e){$('dot').className='dot';$('state').textContent='offline'}}
+async function loop(){await poll();setTimeout(loop,1000)}   // never overlap slow requests
+[0,90,180,270].forEach(d=>{const b=el('button','',d+'°');b.dataset.d=d;b.onclick=()=>a('rotate',d);$('rot').append(b)});
+[['fit','Fit','whole picture visible'],['fillh','Fill H','fill the width, keep proportions'],['fillv','Fill V','fill the height, keep proportions'],['stretch','Fill H+V','stretch to the whole screen'],['fill','Crop','cover the screen, keep proportions'],['native','1:1','original pixels']].forEach(([v,t,h])=>{const b=el('button','',t);b.dataset.v=v;b.title=h;b.onclick=()=>a('scaling',v);$('scal').append(b)});
+function stats(){
+  const p=S.player;if(!p)return;
+  const v=p.video,n=x=>Math.round(x*100)/100,put=(id,t,warn)=>{$(id).textContent=t;$(id).className=warn?'warn':''};
+  put('stscr',p.width?p.width+' × '+p.height+(p.refresh?' @ '+n(p.refresh)+' Hz':''):'no signal',!p.width);
+  put('stsrc',v&&v.width?v.codec+' '+v.width+' × '+v.height+(S.slideshow?' (rendered slideshow)':''):'–');
+  put('stfps',!v?'–':v.still?'still image':v.fps?n(v.fps)+' fps':'–');
+  put('stdec',!v?'–':v.still?'–':v.hardware?'hardware':'software',v&&!v.still&&!v.hardware);
+  put('stdrop',v?v.dropped+' frames':'–',v&&v.dropped>0);
+  put('sttemp',p.temp?p.temp.toFixed(0)+' °C':'–',p.temp>=80)}
+function render(){
+  $('dot').className='dot'+(S.display===false?'':' ok');
+  $('state').textContent=S.display===false?'no display':S.playing?'playing':S.paused&&S.current?'paused':'stopped';
+  $('nodisp').style.display=S.display===false?'block':'none';
+  $('now').textContent=S.current?(S.slideshow?'Crossfade slideshow · ':'')+S.current:'Nothing playing';
+  $('dur').textContent=S.duration?'/ '+tc(S.duration):'';
+  sync();trimUI();
+  $('pp').textContent=S.playing?'⏸︎':'▶︎';
+  $('mode').textContent=S.mode==='one'?'⟲ Loop one':'⟲ Loop all';$('mode').classList.toggle('on',S.mode==='one');
+  for(const b of $('rot').children)b.className=+b.dataset.d===S.rotate?'on':'';
+  for(const b of $('scal').children)b.className=b.dataset.v===S.scaling?'on':'';
+  for(const b of $('direct').children)b.className=!!+b.dataset.v===!!S.direct?'on':'';
+  for(const b of $('usbres').children)b.className=!!+b.dataset.v===!!S.usb_match?'on':'';
+  const sel=$('res'),usbres=!!S.saved_resolution&&S.resolution!==S.saved_resolution;
+  if(sel.options.length&&document.activeElement!==sel){
+    if(![...sel.options].some(o=>o.value===S.resolution))sel.add(new Option(S.resolution,S.resolution));
+    sel.value=S.resolution}
+  $('resnow').style.display=usbres?'':'none';$('resnow').textContent='From the USB files · yours: '+S.saved_resolution;
+  stats();
+  if(document.activeElement!==$('imgt'))$('imgt').value=S.image_duration;
+  if(document.activeElement!==$('xf'))$('xf').value=S.crossfade;
+  if(document.activeElement!==$('vol'))$('vol').value=S.volume;
+  if(document.activeElement!==$('fade'))$('fade').value=S.fade;
+  $('fadev').textContent=S.fade>0?S.fade.toFixed(1)+' s':'off';$('volv').textContent=S.volume;
+  const busy=S.converting||[],note=S.preparing||(busy.length?'Processing: '+busy.join(', '):'');
+  if(note)$('upst').textContent=note;else if(/^(Processing|Preparing)/.test($('upst').textContent))$('upst').textContent='';
+  const s=JSON.stringify([S.groups,S.group,S.files,S.current]);
+  if(s!==sig&&dragFrom==null){sig=s;lists()}
+}
+const tsec=t=>{t=Math.max(0,t||0);return Math.floor(t/60)+':'+(t%60).toFixed(1).padStart(4,'0')};
+let trimming=null;                       // [in,out] while a triangle is being dragged
+const range=()=>S.trim||[0,S.duration||0];
+function cuts(a,b){const d=S.duration||0,pc=v=>d?100*v/d+'%':'0';
+  $('cutl').style.width=pc(a);$('cutr').style.width=d?pc(d-b):'0';$('cutl').className=a>0?'':'off';$('cutr').className=b<d?'':'off';
+  $('min').style.left=pc(a);$('mout').style.left=pc(b);$('tinv').textContent=tsec(a);$('toutv').textContent=tsec(b);
+  $('treset').style.visibility=a>0||b<d?'visible':'hidden'}
+function trimUI(){
+  const ok=S.duration>0&&!S.slideshow&&!/\.(png|jpe?g)$/i.test(S.current||'');
+  $('trim').style.display=$('marks').style.display=ok?'':'none';
+  if(trimming)return;
+  if(!ok){$('cutl').style.width=$('cutr').style.width='0';$('cutl').className=$('cutr').className='off';return}
+  cuts(...range());
+}
+for(const id of ['min','mout']){
+  const m=$(id),end=id==='min'?0:1;
+  const move=e=>{const r=$('marks').getBoundingClientRect(),d=S.duration;
+    let t=Math.max(0,Math.min(d,d*(e.clientX-r.left)/r.width));
+    t=end?Math.max(t,trimming[0]+0.2):Math.min(t,trimming[1]-0.2);
+    trimming[end]=t;cuts(...trimming)};
+  m.onpointerdown=e=>{e.preventDefault();m.setPointerCapture(e.pointerId);trimming=[...range()];m.classList.add('drag')};
+  m.onpointermove=e=>{if(m.classList.contains('drag'))move(e)};
+  m.onpointerup=async e=>{if(!m.classList.contains('drag'))return;move(e);m.classList.remove('drag');
+    const t=trimming;if(Math.abs(t[end]-range()[end])>0.05)await a('trim',t);trimming=null;trimUI()};
+  m.onpointercancel=()=>{m.classList.remove('drag');trimming=null};
+  m.ondblclick=()=>a('trim',null);
+}
+// The Pi is polled once a second; in between, the position is advanced locally every frame.
+// Corrections only change the speed of the bar, so it never steps backwards during normal playback.
+let clk={file:null,pos:0,at:0,rate:1};
+const looping=()=>S.mode==='one'||S.slideshow||(S.files||[]).length===1;
+function predict(now){
+  let p=clk.pos+(S.playing?clk.rate*(now-clk.at)/1000:0);
+  const [a,b]=range();
+  if(b>a){if(looping()&&p>=b)p=a+(p-a)%(b-a);else p=Math.min(p,b)}
+  return p;
+}
+function sync(){
+  const now=performance.now(),guess=predict(now);
+  const real=(S.position||0)+(S.playing&&S.at?clk.rate*(now-S.at)/1000:0);   // age of the reading
+  let err=real-guess;
+  const len=range()[1]-range()[0];
+  if(len>0&&looping()){if(err>len/2)err-=len;if(err<-len/2)err+=len}
+  if(!S.playing||clk.file!==S.current||Math.abs(err)>1.5)clk={file:S.current,pos:real,at:now,rate:1};  // new file or seek
+  else clk={file:S.current,pos:guess,at:now,rate:Math.max(0.5,Math.min(1.5,1+err*0.5))};
+}
+function tick(){
+  const p=predict(performance.now());
+  $('tc').textContent=tc(p);
+  $('fill').style.width=(S.duration?Math.min(100,100*p/S.duration):0)+'%';
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+const gname=n=>!n?'Main':n.startsWith('usb:')?'USB '+n.slice(4):n;
+let dragFrom=null;
+function move(from,to){
+  const f=[...S.files];if(from===to||!f[to])return;
+  f.splice(to,0,f.splice(from,1)[0]);a('order',f);
+}
+function lists(){
+  const g=$('groups');g.replaceChildren();
+  (S.groups||[]).forEach((n,i)=>{const b=el('button',n===S.group?'on':'',(i+1)+' · '+gname(n));b.onclick=()=>a('group',i);g.append(b)});
+  const nb=el('button','','＋');nb.title='New group';nb.onclick=()=>{const n=prompt('New group name');if(n)a('newgroup',n)};g.append(nb);
+  const files=S.files||[];
+  const usb=(S.group||'').startsWith('usb:');
+  $('ltitle').textContent='Playlist · '+gname(S.group)+' · '+files.length+(usb?' · read-only':'');
+  $('add').style.display=$('drop').style.display=usb?'none':'';
+  $('delg').style.display=S.group&&!usb&&!files.length?'':'none';
+  $('delg').onclick=async()=>{await a('delgroup',S.group);await a('group',0)};
+  const list=$('files');list.replaceChildren();
+  files.forEach((f,i)=>{
+    const row=el('div','cue'+(f===S.current?' cur':''));
+    const img=el('img','thumb');img.loading='lazy';img.alt='';img.src='/api/thumb/'+encodeURIComponent(f)+'?g='+encodeURIComponent(S.group||'');
+    const go=el('button','go','GO');go.onclick=()=>a('play',i);
+    const name=el('div','fname',f.replace(/\.[^.]+$/,''));name.title=f;name.append(el('small','',f.split('.').pop()));
+    const d=el('button','del','✕');d.title='Delete';
+    d.onclick=async()=>{if(confirm('Delete '+f+'?')){S=await (await fetch('/api/file/'+encodeURIComponent(f),{method:'DELETE'})).json();render()}};
+    const mv=el('div','move');
+    [[-1,'▲','Move up'],[1,'▼','Move down']].forEach(([step,t,h])=>{const b=el('button','',t);b.title=h;b.disabled=!files[i+step];b.onclick=()=>move(i,i+step);mv.append(b)});
+    img.draggable=false;row.draggable=true;
+    row.ondragstart=e=>{dragFrom=i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',f);row.classList.add('dragging')};
+    row.ondragend=()=>{dragFrom=null;sig='';render()};
+    row.ondragover=e=>{if(dragFrom!=null){e.preventDefault();row.classList.add('target')}};
+    row.ondragleave=()=>row.classList.remove('target');
+    row.ondrop=e=>{if(dragFrom!=null){e.preventDefault();e.stopPropagation();const from=dragFrom;dragFrom=null;move(from,i)}};
+    if((S.group||'').startsWith('usb:'))d.style.visibility='hidden';
+    row.append(el('div','num',i),img,go,name,mv,d);list.append(row)});
+}
+$('bar').onclick=e=>{if(S.duration){const r=$('bar').getBoundingClientRect();a('seek',S.duration*(e.clientX-r.left)/r.width)}};
+function upload(fl){
+  if(!fl.length)return;
+  if((S.group||'').startsWith('usb:')){$('upst').textContent='USB drives are read-only: pick a local group to upload';return}
+  const fd=new FormData();for(const f of fl)fd.append('file',f);
+  const x=new XMLHttpRequest();x.open('POST','/api/upload');
+  x.upload.onprogress=e=>$('upst').textContent='Uploading '+Math.round(100*e.loaded/e.total)+'%';
+  x.onload=()=>{$('upst').textContent=x.status<300?'':'Upload failed ('+x.status+')';poll()};
+  x.onerror=()=>$('upst').textContent='Upload failed';
+  x.send(fd)}
+const drop=$('drop');
+const isFiles=e=>e.dataTransfer.types.includes('Files');
+addEventListener('dragover',e=>{if(!isFiles(e))return;e.preventDefault();drop.classList.add('over')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)drop.classList.remove('over')});
+addEventListener('drop',e=>{if(!isFiles(e))return;e.preventDefault();drop.classList.remove('over');upload(e.dataTransfer.files)});
+async function modes(){
+  const m=await (await fetch('/api/modes')).json(),s=$('res');s.replaceChildren();
+  const add=(v,t)=>{if(![...s.options].some(o=>o.value===v))s.add(new Option(t,v))};
+  add('auto','Auto (screen default)');
+  m.modes.forEach(x=>{const hz=Math.round(x.hz*100)/100;add(x.w+'x'+x.h+'@'+hz,x.w+' × '+x.h+' @ '+hz+' Hz')});
+  if(m.resolution!=='auto')add(m.resolution,m.resolution+(m.available?'':' (not enabled)'));
+  s.value=m.resolution;
+  $('resmsg').style.display=m.available?'none':'block';
+  if(!m.available)$('cust').open=true;
+  const c=/^(\d+)x(\d+)(?:@([\d.]+))?$/.exec(m.resolution);
+  if(c){$('cw').value=c[1];$('ch').value=c[2];if(c[3])$('cr').value=c[3]}
+  $('rescmd').textContent='ssh -t pi@'+location.hostname+' "sudo bash ~/pi-looper/set-resolution.sh '+m.resolution+'"';
+}
+async function setRes(v){await a('resolution',v);await modes()}
+$('hostn').textContent=location.hostname;
+modes();loop();
+</script></body></html>

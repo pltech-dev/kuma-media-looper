@@ -1,0 +1,115 @@
+# Pi Media Looper
+
+Video and image looper for Raspberry Pi with a web UI and OSC control. Runs on Raspberry Pi OS Lite using mpv,
+no desktop needed.
+
+## Features
+
+- Loops video and images; groups (folders) with their own playlists and drag-to-reorder
+- Automatic USB mode: plug in a drive and it plays
+- Real crossfade slideshows from images on a USB drive
+- IN / OUT trim, fade through black, 90° rotation, scaling modes
+- Screen resolution selection, including custom LED wall sizes such as 3456x960
+- Uploads through the browser with automatic conversion
+- Player status: screen mode, source, frame rate, decoding, dropped frames, CPU temperature
+- OSC control with optional feedback
+
+## Requirements
+
+Raspberry Pi **4 or newer with at least 2 GB RAM** (Pi 4, 400, CM4, 5); the installer refuses anything smaller.
+Tested on a Pi 4 Model B 2 GB with Raspberry Pi OS Lite (trixie). Pi 5 is accepted by the installer but untested.
+
+## Install
+
+1. Flash **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. Preset hostname, user, SSH and network.
+2. Copy this folder to the Pi (or `git clone` it there).
+3. On the Pi run `bash install.sh`. It installs the player, the service and USB auto-mount.
+4. Optional: `bash harden.sh`, then reboot (quiet boot, unneeded services off).
+
+Open `http://<pi-address>:8080`. The looper starts automatically at boot.
+
+> The web UI and OSC have **no authentication**. Use it only on a trusted network.
+
+Power cuts: uploaded media sits on the SD card, so use a good card, or keep media on a USB drive.
+
+## Media and groups
+
+Every sub-folder of `media/` is a **group**; loose files in `media/` form the main group. Create and delete groups in
+the web UI or make folders over SSH. Drag rows or use ▲▼ to reorder; the order is saved per group. A lone image stays
+on screen; with several files each image shows for **Image time** seconds.
+
+## Upload conversion
+
+Uploaded video that is not already playable in hardware is re-encoded on the Pi in the background and joins the loop
+when done. Conversion on the Pi takes a while, so convert long files on a computer first. Tune or disable with
+`convert`, `target_width`, `target_height`, `target_fps` and `target_bitrate` in `config.json`.
+
+## USB drives
+
+A plugged-in drive (FAT32 / exFAT / NTFS / ext4) is mounted **read-only** and shows up as a "USB" group (plus one
+group per folder). The looper switches to it on insert and back on removal (`"usb_autoplay": false` to disable).
+
+- One video or image loops / stays on screen; several videos loop as a playlist.
+- Several images become a slideshow with a real cross-dissolve (default 10 s per image, 0.5 s crossfade). The Pi first
+  renders it into a video (cached in `cache/slides/`) and holds the first image until that is ready.
+- **Output → USB drive**: *Match files* switches the screen to the size of the first file (or the nearest mode with
+  the same shape) if the screen offers it; *Keep mine* always uses your resolution.
+
+Files on USB are not converted, so they must be playable as they are (H.264 up to 1080p, or HEVC).
+USB support can be reinstalled on its own with `sudo bash ~/pi-looper/usb-setup.sh`.
+
+## Resolution and scaling
+
+Modes reported by the screen apply immediately. A **custom resolution** (e.g. an LED wall) needs a kernel setting,
+once, with sudo (the Pi reboots):
+
+```
+sudo bash ~/pi-looper/set-resolution.sh 3456x960@50
+sudo bash ~/pi-looper/set-resolution.sh reset     # undo
+```
+
+The screen or LED processor must accept that timing (CVT reduced blanking).
+
+Content wider than 1920 px should be **H.265/HEVC** (the Pi 4 hardware limit for H.264 is 1920x1080):
+
+```
+ffmpeg -i in.mp4 -vf scale=3456:960,fps=50 -c:v libx265 -b:v 20M -pix_fmt yuv420p -tag:v hvc1 out.mp4
+```
+
+**Direct H.265** sends HEVC frames straight to a hardware video plane: measured 0 dropped frames at 3456x960@50 on a
+Pi 4 (about 3 drops/s without it). Rotation and fade are not expected to apply to H.265 video in this mode.
+
+Scaling: **Fit** (whole picture), **Fill H** / **Fill V** (fill width / height, keep proportions),
+**Fill H+V** (stretch), **Crop** (cover), **1:1** (original pixels).
+
+## Trim, rotation, fade
+
+- Drag the two triangles under the progress bar to set IN / OUT for a video (double-click resets).
+- Rotation in 90° steps for video and images, remembered across restarts.
+- **Fade black** dips through black between items and on manual changes (0 = hard cut).
+
+## OSC (UDP 9000)
+
+| Address | Meaning |
+|---|---|
+| `/play`, `/play 2`, `/play file.mp4` | resume, play by index (from 0) or name |
+| `/pause [0\|1]`, `/toggle`, `/stop`, `/restart` | transport |
+| `/next`, `/prev`, `/seek <sec>` | navigation |
+| `/in <sec>`, `/out <sec>`, `/trim` | trim; `/trim` resets |
+| `/group <index\|name\|usb>` | switch group (`root` = main) |
+| `/mode all\|one` | loop mode |
+| `/rotate [0\|90\|180\|270]` | next step or exact angle |
+| `/scaling fit\|fillh\|fillv\|stretch\|fill\|native` | scaling |
+| `/resolution auto\|WxH@Hz` | screen mode |
+| `/usbres 1\|0` | match USB files / keep own resolution |
+| `/direct 0\|1` | Direct H.265 |
+| `/imagetime <sec>`, `/crossfade <sec>`, `/fade <sec>` | timing |
+| `/volume 0-130`, `/reload` | |
+
+Optional feedback: set `"osc_feedback": ["192.168.1.50", 9001]` in `config.json` to receive
+`/status/current|playing|volume|mode`.
+
+## Configuration and logs
+
+`config.json` is created on the first setting change; defaults are in `looper.py` (`audio_device`, `mpv_args`,
+`web_port`, `osc_port`, ...). Logs: `journalctl -u looper -f`. Restart: `sudo systemctl restart looper`.

@@ -1,0 +1,15 @@
+[Unit]
+Description=Pi Media Looper (mpv + web + OSC)
+After=network.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/venv/bin/python __DIR__/looper.py
+Restart=always
+RestartSec=2
+# console/DRM output needs access to video+audio+input devices
+SupplementaryGroups=video render audio input
+
+[Install]
+WantedBy=multi-user.target
