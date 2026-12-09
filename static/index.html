@@ -132,10 +132,11 @@ details summary{cursor:pointer;color:var(--dim)}
   </div>
   <div class="box"><h2>Network</h2>
     <div id="netinfo" style="font-size:13px;margin-bottom:10px"></div>
-    <div class="field"><label>Wi-Fi</label><input id="wssid" type="text" list="wlist" placeholder="network name" autocomplete="off" autocapitalize="off"><datalist id="wlist"></datalist></div>
+    <div class="field"><label>Wi-Fi</label><input id="wssid" type="text" placeholder="network name" autocomplete="off" autocapitalize="off"></div>
     <div class="field"><label>Password</label><input id="wpw" type="password" placeholder="empty = open network" autocomplete="off"></div>
     <div class="field" style="margin:0"><label></label><div class="seg"><button onclick="wifiScan()" id="wscan">Scan</button><button onclick="wifiJoin()">Connect</button></div></div>
     <div class="field" style="margin:8px 0 0" id="apback"><label></label><button onclick="wifiAp()">Use access point instead</button></div>
+    <div id="wlist" style="margin-top:10px"></div>
     <div class="hint" id="wmsg" style="margin:10px 0 0;color:var(--orange)"></div>
   </div>
   <div class="box"><details><summary>OSC control · UDP 9000</summary>
@@ -179,8 +180,10 @@ function netBox(){
 async function wifiScan(){
   $('wmsg').textContent='Scanning…';
   const r=await (await fetch('/api/network/scan')).json(),l=$('wlist');l.replaceChildren();
-  r.networks.forEach(x=>{const o=document.createElement('option');o.value=x.ssid;o.label=x.ssid+(x.secured?'':' (open)')+' · '+x.signal+'%';l.append(o)});
-  $('wmsg').textContent=r.ok?(r.networks.length?r.networks.length+' networks found - pick one or type its name.':'Nothing found. Type the network name.'):'Scan failed: '+r.error;
+  r.networks.forEach(x=>{const b=document.createElement('button');b.style.cssText='display:flex;justify-content:space-between;width:100%;margin-bottom:6px;text-align:left';
+    const a=document.createElement('span'),c=document.createElement('span');a.textContent=x.ssid;c.textContent=(x.secured?'':'open · ')+x.signal+'%';c.style.opacity='.6';
+    b.append(a,c);b.onclick=()=>{$('wssid').value=x.ssid;$('wpw').focus()};l.append(b)});
+  $('wmsg').textContent=r.ok?(r.networks.length?r.networks.length+' networks found - tap one.':'Nothing found. Type the network name.'):'Scan failed: '+r.error;
 }
 async function wifiJoin(){
   const ssid=$('wssid').value,n=S.network||{};
