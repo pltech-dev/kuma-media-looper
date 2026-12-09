@@ -16,6 +16,8 @@ no desktop needed.
 - Found automatically on the local network (mDNS / Bonjour)
 - Own Wi-Fi access point, so it works without any network; join an existing Wi-Fi from the panel
 
+The complete list of what it does today is in [FEATURES.md](FEATURES.md).
+
 ## Requirements
 
 Raspberry Pi **4 or newer with at least 2 GB RAM** (Pi 4, 400, CM4, 5); the installer refuses anything smaller.
@@ -29,15 +31,92 @@ One line on the Pi (Raspberry Pi OS Lite 64-bit, Pi 4 or newer, internet needed)
 mkdir -p ~/pi-looper && curl -fsSL https://codeload.github.com/pltech-dev/kuma-media-looper/tar.gz/refs/heads/main | tar xz --strip-components=1 -C ~/pi-looper && bash ~/pi-looper/install.sh
 ```
 
-Add `SPLASH=0` before `bash` to skip the boot splash. Or step by step:
+Full step-by-step guide: [Install manual](#install-manual).
 
-1. Flash **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. Preset hostname, user, SSH and network.
-2. Copy this folder to the Pi (or `git clone` it there).
-3. On the Pi run `bash install.sh`. It installs the player, the service and USB auto-mount.
-4. Optional: `bash harden.sh`, then reboot (quiet boot, unneeded services off).
+## Install manual
 
-Open `http://kumalooper-<hostname>.local` (or `http://<pi-address>`). The looper starts automatically at boot.
-The panel uses port 80; a service that is not allowed to (older installation) falls back to port 8080.
+### What you need
+- Raspberry Pi 4, 400, CM4 or 5 with at least 2 GB RAM (a case with a fan is recommended)
+- microSD card (16 GB or more, good quality) and a power supply for your model
+- A screen or LED processor on the HDMI port (micro HDMI port 0 on a Pi 4, the one next to USB-C)
+- A computer for flashing the card; internet on the Pi during the installation (Ethernet or Wi-Fi)
+
+### 1. Flash the card
+1. In **Raspberry Pi Imager** choose your Pi, then **Raspberry Pi OS Lite (64-bit)**.
+2. Open the OS settings and set: a hostname (e.g. `mediaplayer`), a user name and password, **enable SSH**, your Wi-Fi
+   name, password and **Wi-Fi country**, and the time zone.
+3. Write the card, put it in the Pi, connect the screen, power on. The first boot takes a minute or two.
+
+### 2. Log in over SSH
+From a Mac or Linux terminal (Windows: PowerShell):
+
+```bash
+ssh <user>@<hostname>.local
+```
+
+If the name is not found, use the Pi's address from your router instead.
+
+### 3. Install
+Run the one-liner on the Pi. It downloads the player, installs the packages, the service, USB auto-mount, the Wi-Fi
+access point and the boot splash. It asks for your password (`sudo`) and takes a few minutes.
+
+```bash
+mkdir -p ~/pi-looper && curl -fsSL https://codeload.github.com/pltech-dev/kuma-media-looper/tar.gz/refs/heads/main | tar xz --strip-components=1 -C ~/pi-looper && bash ~/pi-looper/install.sh
+```
+
+The installer first checks the board (Pi 4 or newer, 2 GB or more) and stops with a message if it does not fit.
+Options (put them before `bash`): `SPLASH=0` skips the boot splash. Without internet on the Pi, copy this folder over
+and run `bash install.sh` in it (the packages still need to be downloaded).
+If you are connected over Wi-Fi, the Pi stays on it; the access point starts when you switch to it in the panel.
+
+### 4. Reboot and open the panel
+```bash
+sudo reboot
+```
+
+After about 25 seconds the logo disappears and the player is running. Open the panel in a browser:
+
+- `http://kumalooper-<hostname>.local` or `http://<pi-address>` on the same network
+- or join the Pi's own Wi-Fi `KumaMediaLooper-<hostname>` (password `12345678`) and open `http://192.168.4.1`
+
+### 5. First steps
+1. **Upload** a video or image (or plug in a USB drive with files: it plays at once).
+2. Settings → **Output**: pick the screen resolution. For an LED wall with a custom size see *Resolution and scaling*.
+3. Settings → **Network**: join your Wi-Fi if you want the Pi on your network; change the access point password
+   (see *Wi-Fi access point*), because the default is public knowledge.
+4. Put the group you want to start automatically in slot 1 (the first tab). It starts by itself after every power-up.
+
+### Optional: harden
+```bash
+bash ~/pi-looper/harden.sh && sudo reboot
+```
+Quiet boot and unneeded services off.
+
+### Update
+Run the same one-liner again, then `sudo systemctl restart looper`. Your media, groups and settings stay
+(`media/` and `config.json` are not touched). To pick up changes to the access point or the splash, run
+`bash ~/pi-looper/install.sh` once more and reboot.
+
+### Uninstall
+```bash
+sudo bash ~/pi-looper/ap-setup.sh remove       # access point
+sudo bash ~/pi-looper/splash-setup.sh remove   # boot splash
+sudo bash ~/pi-looper/set-resolution.sh reset  # custom resolution, if you set one
+sudo systemctl disable --now looper
+```
+Then delete `~/pi-looper` if you no longer need the media in it.
+
+### Troubleshooting
+| Problem | What to do |
+|---|---|
+| "Cannot install: unsupported board" | Needs a Pi 4 or newer with 2 GB RAM or more |
+| Panel does not open | `systemctl status looper`, `journalctl -u looper -f`; try `http://<address>:8080` |
+| `.local` name not found | Use the IP address; on Windows install Bonjour or use the address |
+| No picture | Check the HDMI port, try another cable or resolution (Output → Auto); see `journalctl -u looper` |
+| Nothing plays after power-up | Put a group in slot 1; make sure it has files; check Output → *After reboot* |
+| Video stutters | Panel Status → Decoding: *software* means the CPU is decoding; convert to H.264 or H.265 |
+| Locked out of the network | The access point comes back by itself after 45 s without the network; join it and fix the Wi-Fi |
+| Pi gets hot (80 °C+) | Add a case with a fan; the Pi slows down by itself above 80 °C |
 
 > The web UI and OSC have **no authentication**. Use it only on a trusted network.
 
