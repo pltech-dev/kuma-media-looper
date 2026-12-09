@@ -1,0 +1,24 @@
+# Kuma Media Looper boot splash: black background, centred logo that breathes slowly.
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+logo = Image("logo.png");
+
+# shrink the logo on small screens, never enlarge it
+scale = 1;
+fit_w = Window.GetWidth() * 0.8 / logo.GetWidth();
+fit_h = Window.GetHeight() * 0.7 / logo.GetHeight();
+if (fit_w < scale) scale = fit_w;
+if (fit_h < scale) scale = fit_h;
+if (scale < 1) logo = logo.Scale(logo.GetWidth() * scale, logo.GetHeight() * scale);
+
+sprite = Sprite(logo);
+sprite.SetX(Window.GetX() + (Window.GetWidth() - logo.GetWidth()) / 2);
+sprite.SetY(Window.GetY() + (Window.GetHeight() - logo.GetHeight()) / 2);
+
+frame = 0;
+fun refresh() {
+    frame++;
+    sprite.SetOpacity(0.8 + 0.2 * Math.Sin(frame / 25));
+}
+Plymouth.SetRefreshFunction(refresh);

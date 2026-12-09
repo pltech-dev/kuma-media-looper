@@ -1,5 +1,5 @@
 #!/bin/bash
-# Wi-Fi access point for Pi Media Looper.  Run once:  sudo bash ap-setup.sh
+# Wi-Fi access point for Kuma Media Looper.  Run once:  sudo bash ap-setup.sh
 #   sudo AP_MODE=ap bash ap-setup.sh                           force the access point (leaves the current Wi-Fi)
 #   sudo AP_SSID=MyName AP_PASS=secret123 bash ap-setup.sh     change the network name / password
 #   sudo bash ap-setup.sh remove                               undo everything
@@ -28,7 +28,7 @@ fi
 
 DEV="${AP_DEV:-$(nmcli -g DEVICE,TYPE device | awk -F: '$2=="wifi"{print $1; exit}')}"
 [ -n "$DEV" ] || { echo "No Wi-Fi device found - access point skipped."; exit 0; }
-SSID="${AP_SSID:-PiMediaLooper-$(hostname | cut -c1-15)}"
+SSID="${AP_SSID:-KumaMediaLooper-$(hostname | cut -c1-15)}"
 PASS="${AP_PASS:-12345678}"
 ADDR="${AP_ADDR:-192.168.4.1/24}"                        # must not clash with the Ethernet / home network
 USER_NAME="${SUDO_USER:-$(stat -c %U "$(dirname "$(readlink -f "$0")")")}"
@@ -59,7 +59,7 @@ chmod 644 /var/lib/looper-ap/mode
 
 cat > /usr/local/bin/looper-ap <<'SH'
 #!/bin/bash
-# Pi Media Looper: keeps the Wi-Fi access point running (installed by ap-setup.sh).
+# Kuma Media Looper: keeps the Wi-Fi access point running (installed by ap-setup.sh).
 #   mode "ap":     the access point is always on.
 #   mode "client": the Pi uses a Wi-Fi network; the access point only comes back when that network is lost.
 AP=looper-ap
@@ -213,7 +213,7 @@ chmod 755 /usr/local/bin/looper-ap
 
 cat > /usr/local/bin/looper-wifi <<'SH'
 #!/bin/bash
-# Used by the web panel (through sudo) to choose the Wi-Fi network.   looper-wifi scan | join | ap
+# Used by the web panel (through sudo) to choose the Wi-Fi network and to reboot.   looper-wifi scan | join | ap | reboot
 #   join reads two lines from stdin: network name, password (empty for an open network)
 DEV="${DEV:-wlan0}"
 MODEFILE="${MODEFILE:-/var/lib/looper-ap/mode}"
@@ -248,8 +248,12 @@ ap)
     systemctl restart --no-block looper-ap
     echo "ok"
     ;;
+reboot)
+    (sleep 2; systemctl reboot) >/dev/null 2>&1 &
+    echo "ok"
+    ;;
 *)
-    echo "usage: looper-wifi scan|join|ap"
+    echo "usage: looper-wifi scan|join|ap|reboot"
     exit 2
     ;;
 esac
@@ -263,7 +267,7 @@ mv /etc/sudoers.d/looper-wifi.tmp /etc/sudoers.d/looper-wifi
 
 cat > /etc/systemd/system/looper-ap.service <<UNIT
 [Unit]
-Description=Pi Media Looper Wi-Fi access point
+Description=Kuma Media Looper Wi-Fi access point
 After=NetworkManager.service
 Wants=NetworkManager.service
 

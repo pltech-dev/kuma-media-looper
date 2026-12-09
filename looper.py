@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pi Media Looper: mpv video looper with web UI (Flask) and OSC control."""
+"""Kuma Media Looper: mpv video looper with web UI (Flask) and OSC control."""
 import hashlib
 import json
 import math
@@ -1011,9 +1011,9 @@ def lan_addresses():
 
 def mdns_services(host, addresses):
     from zeroconf import ServiceInfo
-    label = f"Pi Media Looper ({host})"
-    server = f"pilooper-{host}.local."               # own name: never clashes with the system's <host>.local
-    wanted = (("_pimedialooper._tcp.local.", cfg["web_port"], {"path": "/", "osc": str(cfg["osc_port"])}),
+    label = f"Kuma Media Looper ({host})"
+    server = f"kumalooper-{host}.local."               # own name: never clashes with the system's <host>.local
+    wanted = (("_kumamedialooper._tcp.local.", cfg["web_port"], {"path": "/", "osc": str(cfg["osc_port"])}),
               ("_http._tcp.local.", cfg["web_port"], {"path": "/"}),
               ("_osc._udp.local.", cfg["osc_port"], {}))
     return [ServiceInfo(kind, f"{label}.{kind}", port=int(port), properties=props, server=server,
@@ -1047,7 +1047,7 @@ def mdns_watcher():
                     zc = _mdns["zc"] = Zeroconf(ip_version=IPVersion.V4Only)
                     for info in mdns_services(host, addresses):
                         zc.register_service(info, allow_name_change=True)
-                    print(f"mDNS: http://pilooper-{host}.local:{cfg['web_port']}  ({', '.join(addresses)})")
+                    print(f"mDNS: http://kumalooper-{host}.local:{cfg['web_port']}  ({', '.join(addresses)})")
                 announced = addresses
         except Exception as e:                        # network not ready yet: try again
             print("mDNS:", repr(e), file=sys.stderr)
@@ -1109,6 +1109,14 @@ def api_wifi_join():
 @app.post("/api/network/ap")
 def api_wifi_ap():
     ok, out = wifi_helper("ap")
+    return jsonify({"ok": ok, "message": out}), (200 if ok else 400)
+
+
+@app.post("/api/system/reboot")
+def api_reboot():
+    ok, out = wifi_helper("reboot")
+    if not ok and "not found" in out:
+        out = "Reboot is not set up: run ap-setup.sh on the Pi."
     return jsonify({"ok": ok, "message": out}), (200 if ok else 400)
 
 

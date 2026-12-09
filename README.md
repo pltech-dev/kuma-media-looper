@@ -1,4 +1,4 @@
-# Pi Media Looper
+# Kuma Media Looper
 
 Video and image looper for Raspberry Pi with a web UI and OSC control. Runs on Raspberry Pi OS Lite using mpv,
 no desktop needed.
@@ -28,7 +28,7 @@ Tested on a Pi 4 Model B 2 GB with Raspberry Pi OS Lite (trixie). Pi 5 is accept
 3. On the Pi run `bash install.sh`. It installs the player, the service and USB auto-mount.
 4. Optional: `bash harden.sh`, then reboot (quiet boot, unneeded services off).
 
-Open `http://pilooper-<hostname>.local` (or `http://<pi-address>`). The looper starts automatically at boot.
+Open `http://kumalooper-<hostname>.local` (or `http://<pi-address>`). The looper starts automatically at boot.
 The panel uses port 80; a service that is not allowed to (older installation) falls back to port 8080.
 
 > The web UI and OSC have **no authentication**. Use it only on a trusted network.
@@ -37,9 +37,9 @@ Power cuts: uploaded media sits on the SD card, so use a good card, or keep medi
 
 ## Discovery (mDNS / Bonjour)
 
-The looper announces itself on the local network as `Pi Media Looper (<hostname>)` with the services
-`_pimedialooper._tcp` (web UI, TXT record `osc` = OSC port), `_http._tcp` and `_osc._udp`.
-On a Mac: `dns-sd -B _pimedialooper._tcp`. Disable with `"mdns": false` in `config.json`.
+The looper announces itself on the local network as `Kuma Media Looper (<hostname>)` with the services
+`_kumamedialooper._tcp` (web UI, TXT record `osc` = OSC port), `_http._tcp` and `_osc._udp`.
+On a Mac: `dns-sd -B _kumamedialooper._tcp`. Disable with `"mdns": false` in `config.json`.
 
 ## Small touch panel (preview)
 
@@ -55,12 +55,12 @@ venv/bin/python panel.py --preview 8081 --demo     # made-up data
 
 The Pi broadcasts its own Wi-Fi network and the panel is reachable there, with or without an Ethernet cable:
 
-- network name `PiMediaLooper-<hostname>`, password `12345678`
+- network name `KumaMediaLooper-<hostname>`, password `12345678`
 - panel `http://192.168.4.1` (the Pi is also `ssh pi@192.168.4.1`)
 
 The access point **stays on** (also with a cable plugged in) until you choose a Wi-Fi network: panel → **Network** box →
 type or pick the network (Scan), enter the password, Connect. The access point then switches off and the Pi stays on
-that network (reach it at `http://pilooper-<hostname>.local`). If that network is lost for 45 s the access point
+that network (reach it at `http://kumalooper-<hostname>.local`). If that network is lost for 45 s the access point
 comes back, so you can never get locked out; while nobody is connected to it the Pi looks for the network again every
 3 minutes. **Use access point instead** goes back to the permanent access point.
 
@@ -73,6 +73,13 @@ switch to the access point in the panel, or run `sudo AP_MODE=ap bash ap-setup.s
 Needs NetworkManager (Raspberry Pi OS Bookworm or newer) and the Wi-Fi country set. Log: `journalctl -u looper-ap -f`.
 The default password is short on purpose and the panel has no login: anyone who joins can control the looper and
 change its network settings.
+
+## Boot splash
+
+The Pi shows the Kuma Media Looper logo while it boots instead of the Linux boot messages. `install.sh` sets it up
+(skip with `SPLASH=0`); on its own: `sudo bash splash-setup.sh`, then reboot. It uses Plymouth, adds `quiet splash` to
+`cmdline.txt` (backup: `cmdline.txt.looper-bak`) and moves the boot messages to an unused console. Undo with
+`sudo bash splash-setup.sh remove`. Replace `splash/logo.png` to use your own logo (run the script again).
 
 ## Media and groups
 

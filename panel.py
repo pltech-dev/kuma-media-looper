@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""480x320 touch control panel for Pi Media Looper (3.5" SPI screens).
+"""480x320 touch control panel for Kuma Media Looper (3.5" SPI screens).
 
 A separate program that talks to the looper's HTTP API. The picture is drawn with Pillow, so the browser preview
 shows exactly the pixels the small screen will get. Screen and touch drivers are added once the hardware is here.

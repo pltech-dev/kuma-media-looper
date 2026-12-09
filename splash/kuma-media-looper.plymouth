@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Kuma Media Looper
+Description=Logo splash screen
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/kuma-media-looper
+ScriptFile=/usr/share/plymouth/themes/kuma-media-looper/kuma-media-looper.script

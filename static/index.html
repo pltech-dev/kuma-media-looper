@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pi Media Looper</title>
+<title>Kuma Media Looper</title>
 <style>
 :root{color-scheme:dark;--bg:#0e0f11;--panel:#17181b;--panel2:#1f2125;--line:#2b2e33;--txt:#e9eaec;--dim:#8a9099;--blue:#139ce0;--orange:#f2a31b;--green:#39d353;--red:#d9453a}
 *{box-sizing:border-box}
@@ -21,6 +21,8 @@ header{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var
 .tabs button.on{background:var(--bg);color:var(--blue);border-color:var(--line) var(--line) var(--blue)}
 main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;padding:14px 16px;max-width:1300px;margin:auto}
 @media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.sub{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+#settings>summary{font-size:15px;color:var(--txt)}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:14px}
 .stat{display:grid;grid-template-columns:100px minmax(0,1fr);gap:4px 10px;margin:0;font-size:13px}.stat dt{color:var(--dim)}.stat dd{margin:0;font-variant-numeric:tabular-nums}.stat dd.warn{color:var(--orange)}
 h2{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:0 0 10px}
@@ -78,7 +80,7 @@ code{display:block;background:#000;border-radius:6px;padding:8px;margin-top:6px;
 details summary{cursor:pointer;color:var(--dim)}
 </style></head><body>
 <header>
-  <div class="logo">PI MEDIA LOOPER<small>VIDEO · IMAGES · USB · OSC</small></div>
+  <div class="logo">KUMA MEDIA LOOPER<small>VIDEO · IMAGES · USB · OSC</small></div>
   <div class="host"><span class="dot" id="dot"></span><span id="hostn"></span><br><span id="state">connecting…</span></div>
 </header>
 <div class="banner" id="nodisp">⚠ No display detected on HDMI. Connect a screen, playback starts automatically.</div>
@@ -110,7 +112,8 @@ details summary{cursor:pointer;color:var(--dim)}
   <div class="box"><h2>Player status</h2>
     <dl class="stat"><dt>Screen</dt><dd id="stscr">–</dd><dt>Source</dt><dd id="stsrc">–</dd><dt>Frame rate</dt><dd id="stfps">–</dd><dt>Decoding</dt><dd id="stdec">–</dd><dt>Dropped</dt><dd id="stdrop">–</dd><dt>Network</dt><dd id="stnet">–</dd><dt>CPU temp</dt><dd id="sttemp">–</dd></dl>
   </div>
-  <div class="box"><h2>Picture</h2>
+  <details class="box" id="settings"><summary>Settings</summary>
+  <div class="sub"><h2>Picture</h2>
     <div class="field"><label>Rotation</label><div class="seg" id="rot"></div></div>
     <div class="field"><label>Scaling</label><div class="seg grid3" id="scal"></div></div>
     <div class="field"><label>Image time</label><div class="slider"><input type="number" id="imgt" min="1" max="3600" step="1" onchange="a('imagetime',+this.value)"><span>sec</span></div></div>
@@ -119,7 +122,7 @@ details summary{cursor:pointer;color:var(--dim)}
     <div class="field"><label>Fade black</label><div class="slider"><input type="range" id="fade" min="0" max="3" step="0.1" onchange="a('fade',+this.value)"><span id="fadev"></span></div></div>
     <div class="field" style="margin:0"><label>Volume</label><div class="slider"><input type="range" id="vol" min="0" max="130" onchange="a('volume',+this.value)"><span id="volv"></span></div></div>
   </div>
-  <div class="box"><h2>Output</h2>
+  <div class="sub"><h2>Output</h2>
     <div class="field"><label>Resolution</label><select id="res" onchange="setRes(this.value)"></select></div>
     <div class="hint" id="resnow" style="display:none"></div>
     <div class="field"><label>USB drive</label><div class="seg" id="usbres"><button data-v="1" onclick="a('usbres',1)" title="switch the screen to the size of the files on the drive">Match files</button><button data-v="0" onclick="a('usbres',0)" title="always use the resolution above">Keep mine</button></div></div>
@@ -130,8 +133,8 @@ details summary{cursor:pointer;color:var(--dim)}
       <div id="resmsg">This mode is not enabled on the Pi yet. Run once on your computer (the Pi reboots):<code id="rescmd"></code></div>
     </details>
   </div>
-  <div class="box"><h2>Network</h2>
-    <div id="netinfo" style="font-size:13px;margin-bottom:10px"></div>
+  <div class="sub"><h2>Network</h2>
+    <div id="netinfo" style="font-size:13px;margin:0 0 10px"></div>
     <div class="field"><label>Wi-Fi</label><input id="wssid" type="text" placeholder="network name" autocomplete="off" autocapitalize="off"></div>
     <div class="field"><label>Password</label><input id="wpw" type="password" placeholder="empty = open network" autocomplete="off"></div>
     <div class="field" style="margin:0"><label></label><div class="seg"><button onclick="wifiScan()" id="wscan">Scan</button><button onclick="wifiJoin()">Connect</button></div></div>
@@ -139,6 +142,11 @@ details summary{cursor:pointer;color:var(--dim)}
     <div id="wlist" style="margin-top:10px"></div>
     <div class="hint" id="wmsg" style="margin:10px 0 0;color:var(--orange)"></div>
   </div>
+  <div class="sub"><h2>System</h2>
+    <div class="field" style="margin:0"><label>Pi</label><button onclick="rebootPi()">Reboot</button></div>
+    <div class="hint" id="rmsg" style="margin:10px 0 0;color:var(--orange)"></div>
+  </div>
+  </details>
   <div class="box"><details><summary>OSC control · UDP 9000</summary>
     <code>/play [index|name]<br>/pause /toggle /stop<br>/next /prev /restart<br>/seek sec<br>/in sec /out sec /trim (reset)<br>/group index|name|usb<br>/mode all|one<br>/rotate [0|90|180|270]<br>/scaling fit|fillh|fillv|stretch|fill|native<br>/resolution auto|WxH@Hz<br>/direct 0|1<br>/imagetime sec /crossfade sec<br>/fade sec<br>/volume 0-130</code>
   </details></div>
@@ -189,10 +197,16 @@ async function wifiJoin(){
   const ssid=$('wssid').value,n=S.network||{};
   if(!ssid){$('wmsg').textContent='Type or pick a network first.';return}
   const via=n.mode==='ap'?'The Pi leaves its own access point, so this page will stop responding. ':'';
-  if(!confirm('Connect the Pi to “'+ssid+'”? '+via+'Then join the same network and open http://pilooper-'+(n.host||'<hostname>')+'.local'+port()+' . If the connection fails the access point returns.'))return;
+  if(!confirm('Connect the Pi to “'+ssid+'”? '+via+'Then join the same network and open http://kumalooper-'+(n.host||'<hostname>')+'.local'+port()+' . If the connection fails the access point returns.'))return;
   let r={};
   try{r=await (await fetch('/api/network/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password:$('wpw').value})})).json()}catch(e){r={ok:true}}   // the page may lose the Pi while it answers
-  $('wmsg').textContent=r.ok?'Switching… open http://pilooper-'+(n.host||'<hostname>')+'.local'+port()+' from the new network.':'Could not start: '+r.message;
+  $('wmsg').textContent=r.ok?'Switching… open http://kumalooper-'+(n.host||'<hostname>')+'.local'+port()+' from the new network.':'Could not start: '+r.message;
+}
+async function rebootPi(){
+  if(!confirm('Reboot the Pi? Playback stops and the panel is back in about a minute.'))return;
+  let r={};
+  try{r=await (await fetch('/api/system/reboot',{method:'POST'})).json()}catch(e){r={ok:true}}
+  $('rmsg').textContent=r.ok?'Rebooting… reload this page in a minute.':r.message;
 }
 async function wifiAp(){
   if(!confirm('Switch the Wi-Fi off and use the access point? Connect to it from your device afterwards.'))return;

@@ -1,5 +1,5 @@
 [Unit]
-Description=Pi Media Looper (mpv + web + OSC)
+Description=Kuma Media Looper (mpv + web + OSC)
 After=network.target
 
 [Service]
