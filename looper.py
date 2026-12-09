@@ -766,6 +766,38 @@ def wifi_helper(*args, stdin=None):
     return r.returncode == 0, (r.stdout if r.returncode == 0 else r.stdout + r.stderr).strip()
 
 
+_ifaces = {"at": 0, "data": []}
+
+
+def net_interfaces():
+    """Ethernet / Wi-Fi interfaces with their address, gateway, DNS and DHCP-or-manual setting (cached for 5 s)."""
+    if time.time() - _ifaces["at"] < 5:
+        return _ifaces["data"]
+    out = []
+    try:
+        text = subprocess.run(["nmcli", "-t", "-f", "GENERAL.DEVICE,GENERAL.TYPE,GENERAL.STATE,GENERAL.CONNECTION,"
+                               "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show"],
+                              capture_output=True, text=True, timeout=5).stdout
+        for block in text.split("\n\n"):
+            d = {}
+            for line in block.splitlines():
+                key, _, value = line.partition(":")
+                d.setdefault(re.sub(r"\[\d+\]$", "", key), []).append(value)
+            kind = (d.get("GENERAL.TYPE") or [""])[0]
+            if kind not in ("ethernet", "wifi") or not (d.get("GENERAL.STATE") or [""])[0].startswith("100"):
+                continue
+            conn = (d.get("GENERAL.CONNECTION") or [""])[0]
+            method = subprocess.run(["nmcli", "-g", "ipv4.method", "connection", "show", conn],
+                                    capture_output=True, text=True, timeout=5).stdout.strip()
+            out.append({"dev": d["GENERAL.DEVICE"][0], "type": kind, "ap": conn == "looper-ap", "conn": conn,
+                        "address": (d.get("IP4.ADDRESS") or [""])[0], "gateway": (d.get("IP4.GATEWAY") or [""])[0],
+                        "dns": d.get("IP4.DNS") or [], "method": "manual" if method == "manual" else "auto"})
+    except (OSError, subprocess.SubprocessError, KeyError):
+        pass
+    _ifaces.update(at=time.time(), data=out)
+    return out
+
+
 def network_status():
     """Written by the looper-ap service: is the Pi on a Wi-Fi network or running its own access point?"""
     info = {}
@@ -780,7 +812,7 @@ def network_status():
     except Exception:
         addresses = []
     return {"mode": info.get("mode"), "wanted": info.get("wanted"), "ssid": info.get("ssid"),
-            "addresses": addresses, "host": socket.gethostname().split(".")[0],
+            "addresses": addresses, "interfaces": net_interfaces(), "host": socket.gethostname().split(".")[0],
             "managed": Path(WIFI_HELPER).exists()}
 
 
@@ -1103,6 +1135,32 @@ def api_wifi_join():
     if not ssid or any(c in ssid + password for c in "\r\n"):
         return jsonify({"ok": False, "message": "Invalid network name or password."}), 400
     ok, out = wifi_helper("join", stdin=f"{ssid}\n{password}\n")
+    return jsonify({"ok": ok, "message": out}), (200 if ok else 400)
+
+
+_IPV4 = re.compile(r"^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$")
+
+
+@app.post("/api/network/ip")
+def api_ip():
+    """DHCP or a fixed IPv4 address for the Ethernet or Wi-Fi connection."""
+    data = request.get_json(silent=True) or {}
+    iface, method = data.get("iface"), data.get("method")
+    if iface not in ("eth", "wifi") or method not in ("auto", "manual"):
+        return jsonify({"ok": False, "message": "Invalid request."}), 400
+    args = ["ip", iface, method]
+    if method == "manual":
+        address, gateway = str(data.get("address", "")).strip(), str(data.get("gateway", "")).strip()
+        dns = [x for x in re.split(r"[\s,]+", str(data.get("dns", "")).strip()) if x]
+        ip, _, prefix = address.partition("/")
+        if not (_IPV4.match(ip) and prefix.isdigit() and 8 <= int(prefix) <= 30):
+            return jsonify({"ok": False, "message": "Address must look like 192.168.0.50/24."}), 400
+        if gateway and not _IPV4.match(gateway):
+            return jsonify({"ok": False, "message": "Invalid gateway."}), 400
+        if len(dns) > 3 or not all(_IPV4.match(x) for x in dns):
+            return jsonify({"ok": False, "message": "DNS: up to 3 IPv4 addresses."}), 400
+        args += [address, gateway or "-", ",".join(dns) or "-"]
+    ok, out = wifi_helper(*args)
     return jsonify({"ok": ok, "message": out}), (200 if ok else 400)
 
 

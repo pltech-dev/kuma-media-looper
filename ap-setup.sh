@@ -14,6 +14,7 @@ if [ "$1" = remove ]; then
     systemctl disable --now looper-ap 2>/dev/null || true
     nmcli connection delete looper-ap 2>/dev/null || true
     nmcli connection delete looper-wifi 2>/dev/null || true
+    nmcli connection delete looper-eth 2>/dev/null || true
     rm -rf /etc/systemd/system/looper.service.d/port80.conf /etc/systemd/system/looper-ap.service /usr/local/bin/looper-ap /usr/local/bin/looper-wifi \
            /etc/sudoers.d/looper-wifi /var/lib/looper-ap /run/looper-ap.state
     systemctl daemon-reload
@@ -213,7 +214,7 @@ chmod 755 /usr/local/bin/looper-ap
 
 cat > /usr/local/bin/looper-wifi <<'SH'
 #!/bin/bash
-# Used by the web panel (through sudo) to choose the Wi-Fi network and to reboot.   looper-wifi scan | join | ap | reboot
+# Used by the web panel (through sudo) to choose the Wi-Fi network and to reboot.   looper-wifi scan | join | ap | ip | reboot
 #   join reads two lines from stdin: network name, password (empty for an open network)
 DEV="${DEV:-wlan0}"
 MODEFILE="${MODEFILE:-/var/lib/looper-ap/mode}"
@@ -248,12 +249,63 @@ ap)
     systemctl restart --no-block looper-ap
     echo "ok"
     ;;
+ip)                                                        # ip eth|wifi auto  |  ip eth|wifi manual ADDR/PREFIX GATEWAY|- DNS,DNS|-
+    kind="$2"; method="$3"; addr="$4"; gw="$5"; dns="$6"
+    v4() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] && ! [[ ".$1" =~ \.(25[6-9]|2[6-9][0-9]|[3-9][0-9]{2}) ]]; }
+    [ "$method" = auto ] || [ "$method" = manual ] || { echo "Invalid mode."; exit 1; }
+    if [ "$method" = manual ]; then
+        v4 "${addr%/*}" && [[ "$addr" == */* ]] && [[ "${addr#*/}" =~ ^[0-9]+$ ]] && [ "${addr#*/}" -ge 8 ] && [ "${addr#*/}" -le 30 ] || { echo "Invalid address."; exit 1; }
+        [ "$gw" = - ] || v4 "$gw" || { echo "Invalid gateway."; exit 1; }
+        if [ "$dns" != - ]; then
+            for d in ${dns//,/ }; do v4 "$d" || { echo "Invalid DNS."; exit 1; }; done
+        fi
+        [ "$gw" = - ] && gw=""; [ "$dns" = - ] && dns=""
+    else
+        addr=""; gw=""; dns=""
+    fi
+    case "$kind" in
+    eth)
+        edev="$(nmcli -g DEVICE,TYPE device | awk -F: '$2=="ethernet"{print $1; exit}')"
+        [ -n "$edev" ] || { echo "No Ethernet port."; exit 1; }
+        nmcli connection delete looper-eth >/dev/null 2>&1
+        if [ "$method" = manual ]; then
+            nmcli connection add type ethernet ifname "$edev" con-name looper-eth connection.autoconnect yes connection.autoconnect-priority 90 \
+                ipv4.method manual ipv4.addresses "$addr" ipv4.gateway "$gw" ipv4.dns "$dns" ipv6.method auto >/dev/null || { echo "Could not save."; exit 1; }
+            (sleep 1; nmcli connection up looper-eth ifname "$edev") >/dev/null 2>&1 &
+        else
+            (sleep 1; nmcli device connect "$edev") >/dev/null 2>&1 &
+        fi
+        ;;
+    wifi)
+        cur="$(nmcli -g GENERAL.CONNECTION device show "$DEV")"
+        if [ "$cur" != looper-wifi ]; then                 # copy the Wi-Fi network the Pi is on into our own profile
+            [ -n "$cur" ] && [ "$cur" != "--" ] && [ "$cur" != "$AP" ] || { echo "Join a Wi-Fi network first."; exit 1; }
+            ssid="$(nmcli -g 802-11-wireless.ssid connection show "$cur")"
+            psk="$(nmcli -s -g 802-11-wireless-security.psk connection show "$cur")"
+            sec=()
+            [ -n "$psk" ] && sec=(wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$psk")
+            nmcli connection delete looper-wifi >/dev/null 2>&1
+            nmcli connection add type wifi ifname "$DEV" con-name looper-wifi ssid "$ssid" 802-11-wireless.hidden yes \
+                connection.autoconnect yes connection.autoconnect-priority 50 "${sec[@]}" >/dev/null || { echo "Could not save."; exit 1; }
+        fi
+        if [ "$method" = manual ]; then
+            nmcli connection modify looper-wifi ipv4.method manual ipv4.addresses "$addr" ipv4.gateway "$gw" ipv4.dns "$dns"
+        else
+            nmcli connection modify looper-wifi ipv4.method auto ipv4.addresses "" ipv4.gateway "" ipv4.dns ""
+        fi
+        echo client > "$MODEFILE"
+        (sleep 1; nmcli connection up looper-wifi ifname "$DEV") >/dev/null 2>&1 &
+        ;;
+    *) echo "Invalid interface."; exit 1;;
+    esac
+    echo "ok"
+    ;;
 reboot)
     (sleep 2; systemctl reboot) >/dev/null 2>&1 &
     echo "ok"
     ;;
 *)
-    echo "usage: looper-wifi scan|join|ap|reboot"
+    echo "usage: looper-wifi scan|join|ap|ip|reboot"
     exit 2
     ;;
 esac

@@ -145,10 +145,22 @@ code{display:block;background:#000;border:1px solid #333;padding:8px;margin-top:
     </details>
   </div>
   <div class="sub"><h2>Network</h2>
-    <div id="netinfo" style="font-size:13px;margin:0 0 10px"></div>
+    <div id="netinfo" style="margin:0 0 6px;color:var(--grey);font-size:12px"></div>
+    <dl class="stat" id="nets" style="margin-bottom:12px"></dl>
     <div class="field"><label>Wi-Fi</label><input id="wssid" type="text" placeholder="network name" autocomplete="off" autocapitalize="off"></div>
     <div class="field"><label>Password</label><input id="wpw" type="password" placeholder="empty = open network" autocomplete="off"></div>
     <div class="field" style="margin:0"><label></label><div class="seg"><button onclick="wifiScan()" id="wscan">Scan</button><button onclick="wifiJoin()">Connect</button></div></div>
+    <details id="ipbox" style="margin-top:10px"><summary>IP address · DHCP or manual</summary>
+      <div class="field" style="margin-top:10px"><label>Interface</label><select id="ipif" onchange="ipFill()"></select></div>
+      <div class="field"><label>Mode</label><div class="seg" id="ipmode"><button data-v="auto" onclick="ipMode('auto')">DHCP</button><button data-v="manual" onclick="ipMode('manual')">Manual</button></div></div>
+      <div id="ipman">
+        <div class="field"><label>Address</label><input id="ipa" type="text" placeholder="192.168.0.50/24" autocomplete="off" autocapitalize="off"></div>
+        <div class="field"><label>Gateway</label><input id="ipg" type="text" placeholder="192.168.0.1" autocomplete="off"></div>
+        <div class="field"><label>DNS</label><input id="ipd" type="text" placeholder="1.1.1.1, 8.8.8.8" autocomplete="off"></div>
+      </div>
+      <button style="width:100%" onclick="ipApply()">Apply</button>
+      <div class="hint" id="ipmsg" style="margin:10px 0 0;color:var(--orange)"></div>
+    </details>
     <div class="field" style="margin:8px 0 0" id="apback"><label></label><button onclick="wifiAp()">Use access point instead</button></div>
     <div id="wlist" style="margin-top:10px"></div>
     <div class="hint" id="wmsg" style="margin:10px 0 0;color:var(--orange)"></div>
@@ -184,8 +196,35 @@ function stats(){
   const nw=S.network||{};put('stnet',nw.mode==='ap'?'Access point · '+nw.ssid:nw.mode==='client'?'Wi-Fi · '+nw.ssid:nw.mode==='joining'?'connecting…':nw.mode==='down'?'no Wi-Fi':'–',nw.mode==='ap');
   put('sttemp',p.temp?p.temp.toFixed(0)+' °C':'–',p.temp>=80)}
 const port=()=>location.port&&location.port!=='80'?':'+location.port:'';
+let ipsel=null,ipm='auto';
+const ifName=i=>i.ap?'Access point':i.type==='wifi'?'Wi-Fi':'Ethernet';
+function ipFill(){
+  const l=(S.network||{}).interfaces||[],i=l.find(x=>x.dev===$('ipif').value);ipsel=i||null;
+  ipm=i&&i.method==='manual'?'manual':'auto';
+  $('ipa').value=i&&i.method==='manual'?i.address:'';$('ipg').value=i&&i.method==='manual'?i.gateway:'';$('ipd').value=i&&i.method==='manual'?i.dns.join(', '):'';
+  ipMode(ipm);
+}
+function ipMode(m){ipm=m;for(const b of $('ipmode').children)b.className=b.dataset.v===m?'on':'';$('ipman').style.display=m==='manual'?'':'none'}
+async function ipApply(){
+  const i=ipsel;if(!i){$('ipmsg').textContent='No interface selected.';return}
+  const iface=i.type==='wifi'?'wifi':'eth',n=S.network||{};
+  const via=location.hostname===(i.address||'').split('/')[0]?'You are connected through this address, so this page will stop responding if it changes. ':'';
+  if(!confirm((ipm==='auto'?'Use DHCP':'Set a fixed address')+' on '+ifName(i)+'? '+via+'A wrong address can make the Pi unreachable on this interface (the access point and the other interface stay).'))return;
+  let r={};
+  try{r=await (await fetch('/api/network/ip',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({iface,method:ipm,address:$('ipa').value,gateway:$('ipg').value,dns:$('ipd').value})})).json()}catch(e){r={ok:true}}
+  $('ipmsg').textContent=r.ok?'Applied. If the address changed, open the new one.':r.message;
+}
 function netBox(){
-  const n=S.network||{},addr=(n.addresses||[]).join(', ')||'–',sh=$('netinfo');
+  const n=S.network||{},sh=$('netinfo'),L=n.interfaces||[];
+  const dl=$('nets');dl.replaceChildren();
+  for(const i of L){const dt=el('dt',null,ifName(i)),dd=el('dd',null,(i.address||'–')+(i.ap?'':i.method==='manual'?' · fixed':' · DHCP'));dl.append(dt,dd)}
+  if(!L.length)dl.append(el('dt',null,'Network'),el('dd',null,'–'));
+  const sel=$('ipif');
+  if(sel&&!sel.matches(':focus')&&[...sel.options].map(o=>o.value).join()!==L.filter(i=>!i.ap).map(i=>i.dev).join()){
+    const keep=sel.value;sel.replaceChildren();
+    for(const i of L.filter(i=>!i.ap)){const o=el('option',null,ifName(i)+' · '+i.dev);o.value=i.dev;sel.append(o)}
+    if(keep)sel.value=keep;ipFill();
+  }
   let t;
   if(!n.managed)t='Access point and Wi-Fi setup are not installed (run ap-setup.sh on the Pi).';
   else if(n.mode==='joining')t='Connecting to Wi-Fi…';
@@ -193,7 +232,7 @@ function netBox(){
   else if(n.mode==='ap'&&n.wanted==='client')t='Wi-Fi network not available - the access point “'+n.ssid+'” is on and the Pi keeps looking for it.';
   else if(n.mode==='ap')t='Access point “'+n.ssid+'” is on.';
   else t='No network.';
-  sh.textContent=t+' Addresses: '+addr;
+  sh.textContent=t;
   $('apback').style.display=n.managed&&n.wanted==='client'?'':'none';
 }
 async function wifiScan(){
