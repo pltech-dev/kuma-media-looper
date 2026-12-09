@@ -813,6 +813,27 @@ def wait_for_usb(timeout=6):
         time.sleep(0.5)
 
 
+def boot_guard():
+    """Very early in the boot the screen may not be ready for mpv yet (it then sits idle without a picture).
+    For the first minute make sure the autostart really happened: give mpv a new start and load the playlist again."""
+    end, announced = time.time() + 60, False
+    while time.time() < end:
+        time.sleep(3)
+        try:
+            if not cfg["autoplay"] or not display_connected() or not files():
+                continue
+            if mpv.get("path") is not None:
+                return                                        # something is playing: all good
+            if not announced:
+                print("boot guard: nothing is playing yet, starting again", file=sys.stderr)
+                announced = True
+            if not mpv.get("osd-width"):
+                mpv.restart()
+            load_playlist(0)
+        except Exception as e:
+            print("boot guard:", e, file=sys.stderr)
+
+
 def usb_watcher():
     """Play a USB drive when it appears; return to the previous group when it is pulled."""
     known, last = set(_boot_drives), cfg.get("group", "")
@@ -1411,6 +1432,8 @@ def main():
     threading.Thread(target=display_watcher, daemon=True).start()
     threading.Thread(target=scaling_watcher, daemon=True).start()
     threading.Thread(target=usb_watcher, daemon=True).start()
+    if cfg["autoplay"]:
+        threading.Thread(target=boot_guard, daemon=True).start()
     if cfg["mdns"]:
         signal.signal(signal.SIGTERM, on_terminate)
         threading.Thread(target=mdns_watcher, daemon=True).start()

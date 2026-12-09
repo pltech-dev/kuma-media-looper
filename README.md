@@ -23,6 +23,14 @@ Tested on a Pi 4 Model B 2 GB with Raspberry Pi OS Lite (trixie). Pi 5 is accept
 
 ## Install
 
+One line on the Pi (Raspberry Pi OS Lite 64-bit, Pi 4 or newer, internet needed), then reboot:
+
+```bash
+mkdir -p ~/pi-looper && curl -fsSL https://codeload.github.com/pltech-dev/kuma-media-looper/tar.gz/refs/heads/main | tar xz --strip-components=1 -C ~/pi-looper && bash ~/pi-looper/install.sh
+```
+
+Add `SPLASH=0` before `bash` to skip the boot splash. Or step by step:
+
 1. Flash **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. Preset hostname, user, SSH and network.
 2. Copy this folder to the Pi (or `git clone` it there).
 3. On the Pi run `bash install.sh`. It installs the player, the service and USB auto-mount.
@@ -78,7 +86,8 @@ change its network settings.
 
 The Pi shows the Kuma Media Looper logo while it boots instead of the Linux boot messages. `install.sh` sets it up
 (skip with `SPLASH=0`); on its own: `sudo bash splash-setup.sh`, then reboot. It uses Plymouth, adds `quiet splash` to
-`cmdline.txt` (backup: `cmdline.txt.looper-bak`) and moves the boot messages to an unused console. Undo with
+`cmdline.txt` (backup: `cmdline.txt.looper-bak`), moves the boot messages to an unused console and switches the
+login prompt on the HDMI screen off (it would flash when the player restarts; use SSH). Undo with
 `sudo bash splash-setup.sh remove`. Replace `splash/logo.png` to use your own logo (run the script again).
 
 ## Media and groups
