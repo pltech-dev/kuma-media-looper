@@ -39,6 +39,7 @@ DEFAULTS = {
     "usb_crossfade": 0.5,          # USB image slideshow: real cross-dissolve, seconds (0 = off)
     "trim": {},                    # "group/file" -> [in, out] seconds
     "order": {},                   # per group: file names in the order set in the web UI
+    "group_order": [],             # group (folder) names in the order set in the web UI; new folders go last, A-Z
     "group": "",                   # active group = sub-folder of media_dir ("" = loose files)
     "fade": 0.5,                   # fade through black between items, seconds (0 = hard cut)
     "convert": True,               # re-encode uploaded video that is not already H.264 <= target (needs ffmpeg)
@@ -304,6 +305,8 @@ def groups():
                key=str.lower)
     if _media_in(MEDIA) or not g:
         g.insert(0, "")
+    pos = {n: i for i, n in enumerate(cfg.get("group_order", []))}
+    g.sort(key=lambda n: pos.get(n, len(pos)))                      # stable: unlisted groups keep their A-Z order
     for drive in usb_drives():
         g += usb_groups(drive)
     return g
@@ -887,6 +890,12 @@ def do(action, arg=None):
         name = os.path.basename(str(arg or "")).strip()
         if name and not name.startswith("."):
             (MEDIA / name).mkdir(exist_ok=True)
+    elif action == "grouporder":
+        have = [g for g in groups() if not is_usb(g)]
+        if isinstance(arg, list):
+            wanted = [n for n in dict.fromkeys(arg) if n in have]
+            cfg["group_order"] = wanted + [n for n in have if n not in wanted]
+            save_config()
     elif action == "delgroup":
         d = MEDIA / os.path.basename(str(arg or ""))
         if d != MEDIA and d.is_dir() and not any(d.iterdir()):

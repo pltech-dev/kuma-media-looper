@@ -19,6 +19,7 @@ header{display:flex;align-items:center;gap:14px;padding:8px 12px;background:#000
 .banner{display:none;background:#300;color:#ff8a80;border-bottom:1px solid var(--red);padding:8px 12px}
 .tabs{display:flex;gap:4px;padding:8px 12px;overflow-x:auto;background:#000;border-bottom:1px solid var(--line)}
 .tabs button{white-space:nowrap;text-transform:none;letter-spacing:0;font-size:12px;padding:5px 12px}
+.tabs button.target{box-shadow:inset 3px 0 0 var(--orange)}
 .tabs button.on{background:var(--orange);color:#000;border-color:var(--orange)}
 main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:10px;padding:10px 12px;max-width:1400px;margin:auto}
 @media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
@@ -113,7 +114,7 @@ code{display:block;background:#000;border:1px solid #333;padding:8px;margin-top:
     </div>
   </div>
   <div class="box">
-    <div class="head"><h2 id="ltitle">Playlist</h2><div><button id="delg" style="display:none">Delete group</button> <button id="add" onclick="$('up').click()">＋ Add media</button></div></div>
+    <div class="head"><h2 id="ltitle">Playlist</h2><div><span id="mvg" style="display:none"><button onclick="moveGroup(-1)" title="Move this group left">◀</button> <button onclick="moveGroup(1)" title="Move this group right">▶</button></span> <button id="delg" style="display:none">Delete group</button> <button id="add" onclick="$('up').click()">＋ Add media</button></div></div>
     <input id="up" type="file" multiple hidden onchange="upload(this.files);this.value=''">
     <div id="upst"></div>
     <div id="files" style="margin-top:8px"></div>
@@ -351,15 +352,32 @@ function move(from,to){
   const f=[...S.files];if(from===to||!f[to])return;
   f.splice(to,0,f.splice(from,1)[0]);a('order',f);
 }
+let gdrag=null;
+const localGroups=()=>(S.groups||[]).filter(x=>!x.startsWith('usb:'));
+function moveGroup(d){
+  const l=localGroups(),i=l.indexOf(S.group),j=i+d;
+  if(i<0||j<0||j>=l.length)return;
+  l.splice(j,0,l.splice(i,1)[0]);a('grouporder',l);
+}
 function lists(){
   const g=$('groups');g.replaceChildren();
-  (S.groups||[]).forEach((n,i)=>{const b=el('button',n===S.group?'on':'',(i+1)+' · '+gname(n));b.onclick=()=>a('group',i);g.append(b)});
+  (S.groups||[]).forEach((n,i)=>{const b=el('button',n===S.group?'on':'',(i+1)+' · '+gname(n));b.onclick=()=>a('group',i);
+    if(!n.startsWith('usb:')){b.draggable=true;
+      b.ondragstart=e=>{gdrag=n;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',n)};
+      b.ondragover=e=>{if(gdrag!=null&&gdrag!==n){e.preventDefault();b.classList.add('target')}};
+      b.ondragleave=()=>b.classList.remove('target');
+      b.ondrop=e=>{e.preventDefault();b.classList.remove('target');const f=gdrag;gdrag=null;if(f==null||f===n)return;
+        const l=localGroups().filter(x=>x!==f);l.splice(l.indexOf(n),0,f);a('grouporder',l)};
+      b.ondragend=()=>{gdrag=null}}
+    g.append(b)});
   const nb=el('button','','＋');nb.title='New group';nb.onclick=()=>{const n=prompt('New group name');if(n)a('newgroup',n)};g.append(nb);
   const files=S.files||[];
   const usb=(S.group||'').startsWith('usb:');
   $('ltitle').textContent='Playlist · '+gname(S.group)+' · '+files.length+(usb?' · read-only':'');
   $('add').style.display=$('drop').style.display=usb?'none':'';
   $('delg').style.display=S.group&&!usb&&!files.length?'':'none';
+  {const l=localGroups(),i=l.indexOf(S.group);$('mvg').style.display=!usb&&l.length>1?'':'none';
+   const bs=$('mvg').children;bs[0].disabled=i<=0;bs[1].disabled=i<0||i>=l.length-1}
   $('delg').onclick=async()=>{await a('delgroup',S.group);await a('group',0)};
   const list=$('files');list.replaceChildren();
   files.forEach((f,i)=>{
