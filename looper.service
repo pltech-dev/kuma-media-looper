@@ -4,6 +4,9 @@ After=network.target
 
 [Service]
 User=__USER__
+# the web panel on port 80 (falls back to 8080 if this is not allowed)
+Environment=LOOPER_WEB_PORT=80
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 WorkingDirectory=__DIR__
 ExecStart=__DIR__/venv/bin/python __DIR__/looper.py
 Restart=always

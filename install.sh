@@ -21,4 +21,5 @@ sed -e "s|__USER__|$USER|g" -e "s|__DIR__|$DIR|g" "$DIR/looper.service" | sudo t
 sudo systemctl daemon-reload
 sudo systemctl enable --now looper
 sudo bash "$DIR/usb-setup.sh"
-echo "Done: http://$(hostname -I | awk '{print $1}'):8080   OSC: UDP 9000"
+sudo bash "$DIR/ap-setup.sh" || echo "Access point fallback was not installed."
+echo "Done: http://$(hostname -I | awk '{print $1}')   OSC: UDP 9000"

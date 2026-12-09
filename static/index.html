@@ -64,7 +64,7 @@ h2{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
 .seg.grid3{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
 .seg button{padding:8px 4px;font-size:13px}
-select,input[type=number]{background:#000;border:1px solid var(--line);border-radius:6px;padding:8px;width:100%}
+select,input[type=number],input[type=text],input[type=password]{background:#000;border:1px solid var(--line);border-radius:6px;padding:8px;width:100%}
 input[type=range]{width:100%;accent-color:var(--blue)}
 .custom{display:grid;grid-template-columns:1.2fr auto 1fr auto .8fr;gap:4px;align-items:center}
 .custom input[type=number]{padding:8px 2px;text-align:center;min-width:0;appearance:textfield;-moz-appearance:textfield}
@@ -108,7 +108,7 @@ details summary{cursor:pointer;color:var(--dim)}
  </section>
  <aside>
   <div class="box"><h2>Player status</h2>
-    <dl class="stat"><dt>Screen</dt><dd id="stscr">–</dd><dt>Source</dt><dd id="stsrc">–</dd><dt>Frame rate</dt><dd id="stfps">–</dd><dt>Decoding</dt><dd id="stdec">–</dd><dt>Dropped</dt><dd id="stdrop">–</dd><dt>CPU temp</dt><dd id="sttemp">–</dd></dl>
+    <dl class="stat"><dt>Screen</dt><dd id="stscr">–</dd><dt>Source</dt><dd id="stsrc">–</dd><dt>Frame rate</dt><dd id="stfps">–</dd><dt>Decoding</dt><dd id="stdec">–</dd><dt>Dropped</dt><dd id="stdrop">–</dd><dt>Network</dt><dd id="stnet">–</dd><dt>CPU temp</dt><dd id="sttemp">–</dd></dl>
   </div>
   <div class="box"><h2>Picture</h2>
     <div class="field"><label>Rotation</label><div class="seg" id="rot"></div></div>
@@ -129,6 +129,14 @@ details summary{cursor:pointer;color:var(--dim)}
       <button style="width:100%;margin-top:8px" onclick="setRes($('cw').value+'x'+$('ch').value+'@'+$('cr').value)">Apply</button>
       <div id="resmsg">This mode is not enabled on the Pi yet. Run once on your computer (the Pi reboots):<code id="rescmd"></code></div>
     </details>
+  </div>
+  <div class="box"><h2>Network</h2>
+    <div id="netinfo" style="font-size:13px;margin-bottom:10px"></div>
+    <div class="field"><label>Wi-Fi</label><input id="wssid" type="text" list="wlist" placeholder="network name" autocomplete="off" autocapitalize="off"><datalist id="wlist"></datalist></div>
+    <div class="field"><label>Password</label><input id="wpw" type="password" placeholder="empty = open network" autocomplete="off"></div>
+    <div class="field" style="margin:0"><label></label><div class="seg"><button onclick="wifiScan()" id="wscan">Scan</button><button onclick="wifiJoin()">Connect</button></div></div>
+    <div class="field" style="margin:8px 0 0" id="apback"><label></label><button onclick="wifiAp()">Use access point instead</button></div>
+    <div class="hint" id="wmsg" style="margin:10px 0 0;color:var(--orange)"></div>
   </div>
   <div class="box"><details><summary>OSC control · UDP 9000</summary>
     <code>/play [index|name]<br>/pause /toggle /stop<br>/next /prev /restart<br>/seek sec<br>/in sec /out sec /trim (reset)<br>/group index|name|usb<br>/mode all|one<br>/rotate [0|90|180|270]<br>/scaling fit|fillh|fillv|stretch|fill|native<br>/resolution auto|WxH@Hz<br>/direct 0|1<br>/imagetime sec /crossfade sec<br>/fade sec<br>/volume 0-130</code>
@@ -153,7 +161,40 @@ function stats(){
   put('stfps',!v?'–':v.still?'still image':v.fps?n(v.fps)+' fps':'–');
   put('stdec',!v?'–':v.still?'–':v.hardware?'hardware':'software',v&&!v.still&&!v.hardware);
   put('stdrop',v?v.dropped+' frames':'–',v&&v.dropped>0);
+  const nw=S.network||{};put('stnet',nw.mode==='ap'?'Access point · '+nw.ssid:nw.mode==='client'?'Wi-Fi · '+nw.ssid:nw.mode==='joining'?'connecting…':nw.mode==='down'?'no Wi-Fi':'–',nw.mode==='ap');
   put('sttemp',p.temp?p.temp.toFixed(0)+' °C':'–',p.temp>=80)}
+const port=()=>location.port&&location.port!=='80'?':'+location.port:'';
+function netBox(){
+  const n=S.network||{},addr=(n.addresses||[]).join(', ')||'–',sh=$('netinfo');
+  let t;
+  if(!n.managed)t='Access point and Wi-Fi setup are not installed (run ap-setup.sh on the Pi).';
+  else if(n.mode==='joining')t='Connecting to Wi-Fi…';
+  else if(n.mode==='client')t='Connected to Wi-Fi “'+n.ssid+'”.';
+  else if(n.mode==='ap'&&n.wanted==='client')t='Wi-Fi network not available - the access point “'+n.ssid+'” is on and the Pi keeps looking for it.';
+  else if(n.mode==='ap')t='Access point “'+n.ssid+'” is on.';
+  else t='No network.';
+  sh.textContent=t+' Addresses: '+addr;
+  $('apback').style.display=n.managed&&n.wanted==='client'?'':'none';
+}
+async function wifiScan(){
+  $('wmsg').textContent='Scanning…';
+  const r=await (await fetch('/api/network/scan')).json(),l=$('wlist');l.replaceChildren();
+  r.networks.forEach(x=>{const o=document.createElement('option');o.value=x.ssid;o.label=x.ssid+(x.secured?'':' (open)')+' · '+x.signal+'%';l.append(o)});
+  $('wmsg').textContent=r.ok?(r.networks.length?r.networks.length+' networks found - pick one or type its name.':'Nothing found. Type the network name.'):'Scan failed: '+r.error;
+}
+async function wifiJoin(){
+  const ssid=$('wssid').value,n=S.network||{};
+  if(!ssid){$('wmsg').textContent='Type or pick a network first.';return}
+  const via=n.mode==='ap'?'The Pi leaves its own access point, so this page will stop responding. ':'';
+  if(!confirm('Connect the Pi to “'+ssid+'”? '+via+'Then join the same network and open http://pilooper-'+(n.host||'<hostname>')+'.local'+port()+' . If the connection fails the access point returns.'))return;
+  let r={};
+  try{r=await (await fetch('/api/network/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password:$('wpw').value})})).json()}catch(e){r={ok:true}}   // the page may lose the Pi while it answers
+  $('wmsg').textContent=r.ok?'Switching… open http://pilooper-'+(n.host||'<hostname>')+'.local'+port()+' from the new network.':'Could not start: '+r.message;
+}
+async function wifiAp(){
+  if(!confirm('Switch the Wi-Fi off and use the access point? Connect to it from your device afterwards.'))return;
+  await fetch('/api/network/ap',{method:'POST'});$('wmsg').textContent='Switching to the access point…';
+}
 function render(){
   $('dot').className='dot'+(S.display===false?'':' ok');
   $('state').textContent=S.display===false?'no display':S.playing?'playing':S.paused&&S.current?'paused':'stopped';
@@ -172,7 +213,7 @@ function render(){
     if(![...sel.options].some(o=>o.value===S.resolution))sel.add(new Option(S.resolution,S.resolution));
     sel.value=S.resolution}
   $('resnow').style.display=usbres?'':'none';$('resnow').textContent='From the USB files · yours: '+S.saved_resolution;
-  stats();
+  stats();netBox();
   if(document.activeElement!==$('imgt'))$('imgt').value=S.image_duration;
   if(document.activeElement!==$('xf'))$('xf').value=S.crossfade;
   if(document.activeElement!==$('vol'))$('vol').value=S.volume;

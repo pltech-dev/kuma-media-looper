@@ -14,6 +14,7 @@ no desktop needed.
 - Player status: screen mode, source, frame rate, decoding, dropped frames, CPU temperature
 - OSC control with optional feedback
 - Found automatically on the local network (mDNS / Bonjour)
+- Own Wi-Fi access point, so it works without any network; join an existing Wi-Fi from the panel
 
 ## Requirements
 
@@ -27,7 +28,8 @@ Tested on a Pi 4 Model B 2 GB with Raspberry Pi OS Lite (trixie). Pi 5 is accept
 3. On the Pi run `bash install.sh`. It installs the player, the service and USB auto-mount.
 4. Optional: `bash harden.sh`, then reboot (quiet boot, unneeded services off).
 
-Open `http://pilooper-<hostname>.local:8080` (or `http://<pi-address>:8080`). The looper starts automatically at boot.
+Open `http://pilooper-<hostname>.local` (or `http://<pi-address>`). The looper starts automatically at boot.
+The panel uses port 80; a service that is not allowed to (older installation) falls back to port 8080.
 
 > The web UI and OSC have **no authentication**. Use it only on a trusted network.
 
@@ -38,6 +40,39 @@ Power cuts: uploaded media sits on the SD card, so use a good card, or keep medi
 The looper announces itself on the local network as `Pi Media Looper (<hostname>)` with the services
 `_pimedialooper._tcp` (web UI, TXT record `osc` = OSC port), `_http._tcp` and `_osc._udp`.
 On a Mac: `dns-sd -B _pimedialooper._tcp`. Disable with `"mdns": false` in `config.json`.
+
+## Small touch panel (preview)
+
+`panel.py` is a 480x320 control panel for 3.5" touch screens: transport, files, groups and status. It talks to the
+looper's HTTP API. For now it runs as a browser preview; screen and touch drivers are not included yet.
+
+```
+venv/bin/python panel.py --preview 8081            # open http://<pi-address>:8081
+venv/bin/python panel.py --preview 8081 --demo     # made-up data
+```
+
+## Wi-Fi access point
+
+The Pi broadcasts its own Wi-Fi network and the panel is reachable there, with or without an Ethernet cable:
+
+- network name `PiMediaLooper-<hostname>`, password `12345678`
+- panel `http://192.168.4.1` (the Pi is also `ssh pi@192.168.4.1`)
+
+The access point **stays on** (also with a cable plugged in) until you choose a Wi-Fi network: panel → **Network** box →
+type or pick the network (Scan), enter the password, Connect. The access point then switches off and the Pi stays on
+that network (reach it at `http://pilooper-<hostname>.local`). If that network is lost for 45 s the access point
+comes back, so you can never get locked out; while nobody is connected to it the Pi looks for the network again every
+3 minutes. **Use access point instead** goes back to the permanent access point.
+
+Clients of the access point get an address from the Pi but no internet, and the Pi does not route their traffic into
+your other networks. Scanning for networks while the access point is on can return a short or old list; just type the name.
+
+Installed by `install.sh`. If the Pi is on Wi-Fi at that moment it stays on it (so an installation over Wi-Fi is not cut);
+switch to the access point in the panel, or run `sudo AP_MODE=ap bash ap-setup.sh`. Change the name or password with
+`sudo AP_SSID=MyName AP_PASS=secret123 bash ap-setup.sh`; remove with `sudo bash ap-setup.sh remove`.
+Needs NetworkManager (Raspberry Pi OS Bookworm or newer) and the Wi-Fi country set. Log: `journalctl -u looper-ap -f`.
+The default password is short on purpose and the panel has no login: anyone who joins can control the looper and
+change its network settings.
 
 ## Media and groups
 

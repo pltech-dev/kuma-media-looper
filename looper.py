@@ -18,6 +18,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from pythonosc.dispatcher import Dispatcher
 from pythonosc.osc_server import ThreadingOSCUDPServer
 from pythonosc.udp_client import SimpleUDPClient
+from werkzeug.serving import make_server
 
 BASE = Path(__file__).resolve().parent
 CONFIG_PATH = Path(os.environ.get("LOOPER_CONFIG", BASE / "config.json"))
@@ -753,6 +754,36 @@ def player_status(path):
     return info
 
 
+WIFI_HELPER = "/usr/local/bin/looper-wifi"
+
+
+def wifi_helper(*args, stdin=None):
+    """Runs the root helper installed by ap-setup.sh (allowed through sudoers)."""
+    try:
+        r = subprocess.run(["sudo", "-n", WIFI_HELPER, *args], input=stdin, capture_output=True, text=True, timeout=40)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+    return r.returncode == 0, (r.stdout if r.returncode == 0 else r.stdout + r.stderr).strip()
+
+
+def network_status():
+    """Written by the looper-ap service: is the Pi on a Wi-Fi network or running its own access point?"""
+    info = {}
+    try:
+        for line in Path("/run/looper-ap.state").read_text().splitlines():
+            key, _, value = line.partition("=")
+            info[key] = value
+    except OSError:
+        pass
+    try:
+        addresses = lan_addresses()
+    except Exception:
+        addresses = []
+    return {"mode": info.get("mode"), "wanted": info.get("wanted"), "ssid": info.get("ssid"),
+            "addresses": addresses, "host": socket.gethostname().split(".")[0],
+            "managed": Path(WIFI_HELPER).exists()}
+
+
 def status():
     names = files()
     path = mpv.get("path")
@@ -784,6 +815,7 @@ def status():
         "saved_resolution": cfg["resolution"],
         "usb_match": cfg["usb_match_resolution"],
         "player": player_status(path),
+        "network": network_status(),
     }
 
 
@@ -1051,6 +1083,35 @@ def api_action(action):
     return jsonify(status())
 
 
+@app.get("/api/network/scan")
+def api_wifi_scan():
+    ok, out = wifi_helper("scan")
+    nets = []
+    for line in out.splitlines() if ok else []:
+        ssid, _, rest = line.partition("\t")
+        signal, _, kind = rest.partition("\t")
+        nets.append({"ssid": ssid, "signal": int(signal) if signal.isdigit() else 0, "secured": kind != "open"})
+    nets.sort(key=lambda n: -n["signal"])
+    return jsonify({"ok": ok, "networks": nets, "error": None if ok else out})
+
+
+@app.post("/api/network/join")
+def api_wifi_join():
+    """Switches the Pi from its access point to this Wi-Fi network (the access point returns if that fails)."""
+    data = request.get_json(silent=True) or {}
+    ssid, password = str(data.get("ssid", "")), str(data.get("password", ""))
+    if not ssid or any(c in ssid + password for c in "\r\n"):
+        return jsonify({"ok": False, "message": "Invalid network name or password."}), 400
+    ok, out = wifi_helper("join", stdin=f"{ssid}\n{password}\n")
+    return jsonify({"ok": ok, "message": out}), (200 if ok else 400)
+
+
+@app.post("/api/network/ap")
+def api_wifi_ap():
+    ok, out = wifi_helper("ap")
+    return jsonify({"ok": ok, "message": out}), (200 if ok else 400)
+
+
 @app.get("/api/modes")
 def api_modes():
     res = cfg["resolution"]
@@ -1108,8 +1169,22 @@ def api_delete(name):
     return jsonify(status())
 
 
+def bind_web():
+    """Port 80 when the service is allowed to use it (LOOPER_WEB_PORT=80), else the configured port."""
+    port = int(os.environ.get("LOOPER_WEB_PORT") or cfg["web_port"])
+    try:
+        server = make_server("0.0.0.0", port, app, threaded=True)
+    except PermissionError:
+        print(f"No permission for port {port}: using 8080 (sudo bash ap-setup.sh allows port 80)", file=sys.stderr)
+        port = 8080
+        server = make_server("0.0.0.0", port, app, threaded=True)
+    cfg["web_port"] = port                            # used by mDNS and the log; only saved if a setting changes
+    return server
+
+
 def main():
     start_osc()
+    server = bind_web()
     mpv.start()
     mpv.set("volume", cfg["volume"])
     threading.Thread(target=fade_watcher, daemon=True).start()
@@ -1123,7 +1198,7 @@ def main():
     if cfg["autoplay"]:
         load_playlist(0)
     print(f"Web UI: http://0.0.0.0:{cfg['web_port']}  OSC: udp/{cfg['osc_port']}")
-    app.run(host="0.0.0.0", port=int(cfg["web_port"]), threaded=True)
+    server.serve_forever()
 
 
 if __name__ == "__main__":
