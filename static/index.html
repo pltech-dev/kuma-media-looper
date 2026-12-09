@@ -144,6 +144,7 @@ code{display:block;background:#000;border:1px solid #333;padding:8px;margin-top:
     <div class="hint" id="resnow" style="display:none"></div>
     <div class="field"><label>USB drive</label><div class="seg" id="usbres"><button data-v="1" onclick="a('usbres',1)" title="switch the screen to the size of the files on the drive">Match files</button><button data-v="0" onclick="a('usbres',0)" title="always use the resolution above">Keep mine</button></div></div>
     <div class="field"><label>Direct H.265</label><div class="seg" id="direct"><button data-v="0" onclick="a('direct',0)">Off</button><button data-v="1" onclick="a('direct',1)" title="smooth wide / 50 fps H.265; rotation and fade may not apply">On</button></div></div>
+    <div class="field"><label>After reboot</label><div class="seg" id="boot"><button data-v="first" onclick="a('bootgroup','first')" title="always start the group in slot 1, video or images">Slot 1</button><button data-v="last" onclick="a('bootgroup','last')" title="continue with the group that was active last">Last used</button></div></div>
     <details id="cust"><summary>Custom resolution</summary>
       <div class="custom"><input id="cw" type="number" value="3456" aria-label="width" oninput="resCheck()"><span>×</span><input id="ch" type="number" value="960" aria-label="height" oninput="resCheck()"><span>@</span><input id="cr" type="number" value="50" aria-label="refresh rate" oninput="resCheck()"></div>
       <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button id="rapply" style="flex:1" onclick="setRes($('cw').value+'x'+$('ch').value+'@'+$('cr').value)">Apply</button><span id="rchk" class="chk" aria-live="polite"></span></div>
@@ -280,6 +281,7 @@ function render(){
   $('mode').textContent=S.mode==='one'?'⟲ Loop one':'⟲ Loop all';$('mode').classList.toggle('on',S.mode==='one');
   for(const b of $('rot').children)b.className=+b.dataset.d===S.rotate?'on':'';
   for(const b of $('scal').children)b.className=b.dataset.v===S.scaling?'on':'';
+  for(const b of $('boot').children)b.className=b.dataset.v===S.boot_group?'on':'';
   for(const b of $('direct').children)b.className=!!+b.dataset.v===!!S.direct?'on':'';
   for(const b of $('usbres').children)b.className=!!+b.dataset.v===!!S.usb_match?'on':'';
   const sel=$('res'),usbres=!!S.saved_resolution&&S.resolution!==S.saved_resolution;

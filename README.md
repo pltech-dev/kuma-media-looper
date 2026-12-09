@@ -87,6 +87,9 @@ Every sub-folder of `media/` is a **group**; loose files in `media/` form the ma
 the web UI or make folders over SSH. Drag rows or use ▲▼ to reorder; the order is saved per group. A lone image stays
 on screen; with several files each image shows for **Image time** seconds.
 
+After a reboot the group in slot 1 (the first tab) starts by itself, video or images alike, with no prompt.
+Settings → Output → **After reboot** switches this to *Last used* (config key `boot_group`: `first` or `last`).
+
 ## Upload conversion
 
 Uploaded video that is not already playable in hardware is re-encoded on the Pi in the background and joins the loop

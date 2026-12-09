@@ -31,6 +31,7 @@ DEFAULTS = {
     "mode": "all",                 # "all" = loop whole playlist, "one" = loop current file
     "volume": 100,
     "autoplay": True,
+    "boot_group": "first",         # what starts after a reboot: "first" = the group in slot 1, "last" = the one used last
     "direct": False,               # H.265 straight to a hardware plane: smooth wide/50 fps, no GPU effects
     "usb_dir": "/media/usb",       # where usb-setup.sh mounts drives (read-only)
     "usb_autoplay": True,          # switch to a USB drive when it is plugged in, back when removed
@@ -716,9 +717,12 @@ def build_slideshow(gen, folder, names):
                 apply_mode()
 
 
+_boot_drives = set()          # drives already handled at start-up, so the watcher does not switch a second time
+
+
 def usb_watcher():
     """Play a USB drive when it appears; return to the previous group when it is pulled."""
-    known, last = set(), cfg.get("group", "")
+    known, last = set(_boot_drives), cfg.get("group", "")
     while True:
         time.sleep(2)
         try:
@@ -846,6 +850,7 @@ def status():
         "rotate": cfg["rotate"],
         "scaling": cfg["scaling"],
         "direct": cfg["direct"],
+        "boot_group": cfg["boot_group"],
         "resolution": effective_res(),
         "saved_resolution": cfg["resolution"],
         "usb_match": cfg["usb_match_resolution"],
@@ -992,6 +997,9 @@ def do(action, arg=None):
             save_config()
             refresh_queue()
             rebuild_slideshow()
+    elif action == "bootgroup":
+        cfg["boot_group"] = "last" if str(arg) == "last" else "first"
+        save_config()
     elif action == "direct":
         on = str(arg).lower() in ("1", "true", "on", "1.0")
         if on != cfg["direct"]:
@@ -1287,6 +1295,11 @@ def main():
     server = bind_web()
     mpv.start()
     mpv.set("volume", cfg["volume"])
+    boot_usb = []
+    if cfg["autoplay"] and cfg["usb_autoplay"]:            # a drive plugged in at power-on is handled here, not by the watcher
+        boot_usb = [g for d in usb_drives() for g in usb_groups(d)]
+        if boot_usb:
+            _boot_drives.update(usb_drives())
     threading.Thread(target=fade_watcher, daemon=True).start()
     threading.Thread(target=worker, daemon=True).start()
     threading.Thread(target=display_watcher, daemon=True).start()
@@ -1296,7 +1309,16 @@ def main():
         signal.signal(signal.SIGTERM, on_terminate)
         threading.Thread(target=mdns_watcher, daemon=True).start()
     if cfg["autoplay"]:
-        load_playlist(0)
+        if cfg["boot_group"] != "last":                    # slot 1, whatever it holds (video or images)
+            local = [g for g in groups() if not is_usb(g)]
+            if local and cfg.get("group") != local[0]:
+                cfg["group"] = local[0]
+                save_config()
+        if boot_usb:                                       # a drive was plugged in at power-on: it wins over slot 1
+            cfg["prev_group"] = cfg.get("group", "")
+            switch_group(boot_usb[0])
+        else:
+            load_playlist(0)
     print(f"Web UI: http://0.0.0.0:{cfg['web_port']}  OSC: udp/{cfg['osc_port']}")
     server.serve_forever()
 
