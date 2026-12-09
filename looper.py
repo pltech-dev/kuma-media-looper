@@ -896,10 +896,35 @@ def do(action, arg=None):
             wanted = [n for n in dict.fromkeys(arg) if n in have]
             cfg["group_order"] = wanted + [n for n in have if n not in wanted]
             save_config()
+    elif action == "renamegroup" and isinstance(arg, dict):
+        old, new = str(arg.get("from", "")), os.path.basename(str(arg.get("to", ""))).strip()
+        if old and old in groups() and not is_usb(old) and new and new != old and not new.startswith(".") \
+                and not (MEDIA / new).exists():
+            (MEDIA / old).rename(MEDIA / new)
+            if old in cfg["order"]:
+                cfg["order"][new] = cfg["order"].pop(old)
+            cfg["trim"] = {(new + k[len(old):] if k.startswith(old + "/") else k): v for k, v in cfg["trim"].items()}
+            cfg["group_order"] = [new if n == old else n for n in cfg.get("group_order", [])]
+            active = cfg.get("group") == old
+            if active:
+                cfg["group"] = new
+            save_config()
+            if active:
+                with_fade(lambda: switch_group(new))
     elif action == "delgroup":
-        d = MEDIA / os.path.basename(str(arg or ""))
-        if d != MEDIA and d.is_dir() and not any(d.iterdir()):
-            d.rmdir()
+        name = os.path.basename(str((arg.get("name") if isinstance(arg, dict) else arg) or ""))
+        everything = isinstance(arg, dict) and bool(arg.get("files"))
+        d = MEDIA / name
+        if name and not name.startswith(".") and d.is_dir():
+            if everything or not any(d.iterdir()):
+                if cfg.get("group") == name:                  # leave the group before its files disappear
+                    others = [g for g in groups() if g != name and not is_usb(g)]
+                    switch_group(others[0] if others else "")
+                shutil.rmtree(d, ignore_errors=True)
+                cfg["order"].pop(name, None)
+                cfg["trim"] = {k: v for k, v in cfg["trim"].items() if not k.startswith(name + "/")}
+                cfg["group_order"] = [n for n in cfg.get("group_order", []) if n != name]
+                save_config()
     elif action == "fade":
         cfg["fade"] = max(0.0, min(5.0, float(arg)))
         save_config()
