@@ -21,6 +21,8 @@ header{display:flex;align-items:center;gap:14px;padding:8px 12px;background:#000
 .tabs button{white-space:nowrap;text-transform:none;letter-spacing:0;font-size:12px;padding:5px 12px}
 .ctx{position:fixed;z-index:50;background:#000;border:1px solid var(--orange);min-width:140px;display:flex;flex-direction:column;box-shadow:0 4px 18px #000}
 .ctx button{border:0;border-bottom:1px solid #333;text-align:left;padding:9px 14px;background:#000}.ctx button:last-child{border-bottom:0}
+.chk{display:inline-block;width:26px;height:26px;line-height:26px;text-align:center;font-weight:800;color:#000;flex:none}.chk.ok{background:var(--green)}.chk.bad{background:var(--red)}
+button:disabled{opacity:.35;cursor:not-allowed}button:disabled:hover{border-color:#555;color:inherit}
 .tabs button.target{box-shadow:inset 3px 0 0 var(--orange)}
 .tabs button.on{background:var(--orange);color:#000;border-color:var(--orange)}
 main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:10px;padding:10px 12px;max-width:1400px;margin:auto}
@@ -143,8 +145,9 @@ code{display:block;background:#000;border:1px solid #333;padding:8px;margin-top:
     <div class="field"><label>USB drive</label><div class="seg" id="usbres"><button data-v="1" onclick="a('usbres',1)" title="switch the screen to the size of the files on the drive">Match files</button><button data-v="0" onclick="a('usbres',0)" title="always use the resolution above">Keep mine</button></div></div>
     <div class="field"><label>Direct H.265</label><div class="seg" id="direct"><button data-v="0" onclick="a('direct',0)">Off</button><button data-v="1" onclick="a('direct',1)" title="smooth wide / 50 fps H.265; rotation and fade may not apply">On</button></div></div>
     <details id="cust"><summary>Custom resolution</summary>
-      <div class="custom"><input id="cw" type="number" value="3456" aria-label="width"><span>×</span><input id="ch" type="number" value="960" aria-label="height"><span>@</span><input id="cr" type="number" value="50" aria-label="refresh rate"></div>
-      <button style="width:100%;margin-top:8px" onclick="setRes($('cw').value+'x'+$('ch').value+'@'+$('cr').value)">Apply</button>
+      <div class="custom"><input id="cw" type="number" value="3456" aria-label="width" oninput="resCheck()"><span>×</span><input id="ch" type="number" value="960" aria-label="height" oninput="resCheck()"><span>@</span><input id="cr" type="number" value="50" aria-label="refresh rate" oninput="resCheck()"></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button id="rapply" style="flex:1" onclick="setRes($('cw').value+'x'+$('ch').value+'@'+$('cr').value)">Apply</button><span id="rchk" class="chk" aria-live="polite"></span></div>
+      <div class="hint" id="rchkmsg" style="margin:6px 0 0"></div>
       <div id="resmsg">This mode is not enabled on the Pi yet. Run once on your computer (the Pi reboots):<code id="rescmd"></code></div>
     </details>
   </div>
@@ -448,7 +451,40 @@ async function modes(){
   if(!m.available)$('cust').open=true;
   const c=/^(\d+)x(\d+)(?:@([\d.]+))?$/.exec(m.resolution);
   if(c){$('cw').value=c[1];$('ch').value=c[2];if(c[3])$('cr').value=c[3]}
+  resCheck();
   $('rescmd').textContent='ssh -t pi@'+location.hostname+' "sudo bash ~/pi-looper/set-resolution.sh '+m.resolution+'"';
+}
+// CVT 1.2 pixel clock estimate (standard or reduced blanking v1) and basic checks for a custom HDMI mode.
+const RES_LIMITS={minW:640,maxW:4096,minH:200,maxH:2160,minHz:24,maxHz:120,maxClock:600};
+function cvtClock(w,h,hz,rb){
+  const gran=8,aspect=w/h,vs=Math.abs(aspect-4/3)<.02?4:Math.abs(aspect-16/9)<.02?5:Math.abs(aspect-16/10)<.02?6:Math.abs(aspect-5/4)<.02||Math.abs(aspect-15/9)<.02?7:10;
+  if(rb){
+    const hp=((1/hz)-460e-6)/h,vbi=Math.max(Math.floor(460e-6/hp)+1,3+vs+6),ht=w+160,vt=h+vbi;
+    return Math.floor(hz*ht*vt/1e6/.25)*.25;
+  }
+  const hp=((1/hz)-550e-6)/(h+3)*1e6;                       // microseconds
+  const vsbp=Math.max(Math.floor(550/hp)+1,vs+6);
+  let duty=30-300*hp/1000;if(duty<20)duty=20;
+  const hb=2*gran*Math.round(w*duty/(100-duty)/(2*gran)),ht=w+hb;
+  return Math.floor(ht/hp/.25)*.25;
+}
+function checkRes(w,h,hz){
+  const L=RES_LIMITS;
+  if(![w,h,hz].every(Number.isInteger))return{ok:false,msg:'Width, height and refresh rate must be whole numbers.'};
+  if(w%8)return{ok:false,msg:'Width must be a multiple of 8 (the standard timing formula works in 8-pixel cells). Try '+(w-w%8)+' or '+(w-w%8+8)+'.'};
+  if(w<L.minW||w>L.maxW)return{ok:false,msg:'Width must be '+L.minW+'–'+L.maxW+' px (the Pi 4 outputs up to 4096 × 2160).'};
+  if(h<L.minH||h>L.maxH)return{ok:false,msg:'Height must be '+L.minH+'–'+L.maxH+' px.'};
+  if(hz<L.minHz||hz>L.maxHz)return{ok:false,msg:'Refresh rate must be '+L.minHz+'–'+L.maxHz+' Hz.'};
+  const rb=hz===60,clk=cvtClock(w,h,hz,rb);
+  if(clk>L.maxClock)return{ok:false,msg:'Needs about '+clk.toFixed(1)+' MHz pixel clock, HDMI on the Pi 4 stops at '+L.maxClock+' MHz. Lower the size or the refresh rate.'};
+  return{ok:true,msg:'OK · '+(rb?'CVT reduced blanking':'CVT')+' · about '+clk.toFixed(1)+' MHz pixel clock'};
+}
+
+function resCheck(){
+  const r=checkRes(+$('cw').value,+$('ch').value,+$('cr').value),c=$('rchk');
+  c.className='chk '+(r.ok?'ok':'bad');c.textContent=r.ok?'✓':'✕';c.title=r.msg;
+  $('rchkmsg').textContent=r.msg;$('rchkmsg').style.color=r.ok?'var(--green)':'var(--red)';
+  $('rapply').disabled=!r.ok;
 }
 async function setRes(v){await a('resolution',v);await modes()}
 $('hostn').textContent=location.hostname;
