@@ -96,6 +96,16 @@ Uploaded video that is not already playable in hardware is re-encoded on the Pi 
 when done. Conversion on the Pi takes a while, so convert long files on a computer first. Tune or disable with
 `convert`, `target_width`, `target_height`, `target_fps` and `target_bitrate` in `config.json`.
 
+**Decoders:** the Pi 4 decodes H.264 (8-bit 4:2:0, up to 1080p60), H.265 (up to 4K60, 8/10-bit 4:2:0) and MJPEG in
+hardware; the Pi 5 only H.265 (its CPU is about twice as fast, so 1080p60 H.264 is fine in software). Everything else
+uses the CPU. Measured on a Pi 4 at 1080p25: ProRes Proxy 1.5x real time, LT 1.2x, 422 1.0x, HQ 0.9x, 4444 0.4x, DNxHR HQ
+1.5x, HAP 1.6x, VP9 1.1x, AV1 0.6x (the Pi 5 figures are an estimate, about 2x). The file list marks files that need the
+CPU ("CPU decode", amber) or are too heavy for it ("too heavy for the CPU", red). **ProRes** the CPU can decode in real
+time is kept as uploaded, nothing is converted (Pi 4: Proxy and LT at 1080p25; Pi 5, estimated: also Proxy and LT at
+1080p50); heavier ProRes is converted like any other format. For wide canvases (e.g. 3456x960) and 50/60 fps use H.265
+(all-intra if you want frame-exact loops): it is decoded by the hardware on both boards.
+Keep the Pi cool (a case with a fan): it slows down from 80 C.
+
 ## USB drives
 
 A plugged-in drive (FAT32 / exFAT / NTFS / ext4) is mounted **read-only** and shows up as a "USB" group (plus one

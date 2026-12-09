@@ -488,6 +488,88 @@ def probe(path):
         return None
 
 
+_detail_cache = {}
+
+
+def probe_detail(path):
+    """codec, profile, pixel format, size and fps of the first video stream (cached per file)."""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key in _detail_cache:
+        return _detail_cache[key]
+    d = None
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=codec_name,profile,pix_fmt,width,height,avg_frame_rate", "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=30).stdout
+        s = json.loads(out)["streams"][0]
+        n, _, dn = s.get("avg_frame_rate", "0/1").partition("/")
+        d = {"codec": s["codec_name"], "profile": s.get("profile", ""), "pix_fmt": s.get("pix_fmt", ""),
+             "w": int(s["width"]), "h": int(s["height"]), "fps": float(n) / (float(dn or 1) or 1)}
+    except Exception:
+        pass
+    if len(_detail_cache) > 500:
+        _detail_cache.clear()
+    _detail_cache[key] = d
+    return d
+
+
+def _pi_model():
+    try:
+        return Path("/proc/device-tree/model").read_text().strip("\0 \n")
+    except OSError:
+        return ""
+
+
+PI5 = "Raspberry Pi 5" in _pi_model()
+CPU_SPEED = 2.0 if PI5 else 1.0     # Pi 5 CPU is roughly 2-2.5x a Pi 4 (estimate; the Pi 4 numbers below are measured)
+# what one Pi 4 decodes in software, in megapixels per second (1080p25 = 52): ffmpeg, 4 threads
+CPU_CAP = {"prores": {"Proxy": 79, "LT": 63, "Standard": 54, "HQ": 48, "4444": 19, "4444 XQ": 15},
+           "dnxhd": 76, "hap": 82, "vp9": 56, "av1": 30, "h264": 100, "hevc": 60, "mjpeg": 44}
+
+
+def hw_decoded(d):
+    """True if the video block of the Pi decodes this stream (H.264 only on the Pi 4, H.265 on both)."""
+    c, pf, w, h = d["codec"], d["pix_fmt"], d["w"], d["h"]
+    if c == "h264":
+        return not PI5 and pf in ("yuv420p", "yuvj420p") and w <= 1920 and h <= 1088 and d["fps"] <= 60.5
+    if c == "hevc":
+        return pf in ("yuv420p", "yuv420p10le") and w <= 4096 and h <= 2176
+    return c == "mjpeg" and not PI5
+
+
+def cpu_headroom(d):
+    """How many times faster than real time the CPU decodes this stream (about; below 1.15 it is not safe)."""
+    cap = CPU_CAP.get(d["codec"], 100)
+    if isinstance(cap, dict):
+        cap = cap.get(d["profile"], 48)
+    rate = d["w"] * d["h"] * max(d["fps"], 1) / 1e6
+    return cap * CPU_SPEED / rate
+
+
+def prores_ok(d):
+    """ProRes the CPU can decode in real time (on a Pi 4: Proxy and LT at 1080p25): kept as uploaded."""
+    return bool(d) and d["codec"] == "prores" and cpu_headroom(d) >= 1.15
+
+
+def decode_note(d):
+    """(label, level) for the file list: level "" = hardware decoder, "cpu" = software but fine, "heavy" = will stutter."""
+    if not d:
+        return "", ""
+    names = {"prores": "ProRes " + d["profile"], "av1": "AV1", "vp9": "VP9", "dnxhd": "DNxHD/HR", "hap": "HAP",
+             "h264": "H.264", "hevc": "H.265", "mjpeg": "MJPEG", "mpeg2video": "MPEG-2", "mpeg4": "MPEG-4"}
+    name = names.get(d["codec"], d["codec"]).strip()
+    if hw_decoded(d):
+        return name, ""
+    if cpu_headroom(d) < 1.15:
+        return name + " · too heavy for the CPU", "heavy"
+    return name + " · CPU decode", "cpu"
+
+
 def needs_convert(path):
     if not cfg["convert"] or not shutil.which("ffmpeg") or path.suffix.lower() not in AV_EXTS:
         return False
@@ -495,6 +577,8 @@ def needs_convert(path):
     if info is None:
         return True
     codec, w, h, fps = info
+    if codec == "prores" and prores_ok(probe_detail(path)):
+        return False                                      # ProRes the CPU can handle: kept as it is
     if fps > cfg["target_fps"] + 0.5:
         return True
     if codec == "hevc" and w <= 4096 and h <= 2176:       # Pi 4 decodes HEVC in hardware
@@ -718,6 +802,15 @@ def build_slideshow(gen, folder, names):
 
 
 _boot_drives = set()          # drives already handled at start-up, so the watcher does not switch a second time
+
+
+def wait_for_usb(timeout=6):
+    """Early in the boot a plugged-in drive may not be mounted yet: wait a little so it is the first thing that plays."""
+    def disk_present():
+        return any(Path(p).exists() for p in ("/sys/block/sda", "/sys/block/sdb"))
+    end = time.time() + timeout
+    while disk_present() and not usb_drives() and time.time() < end:
+        time.sleep(0.5)
 
 
 def usb_watcher():
@@ -1220,6 +1313,18 @@ def api_reboot():
     return jsonify({"ok": ok, "message": out}), (200 if ok else 400)
 
 
+@app.get("/api/codecs")
+def api_codecs():
+    """Codec / decoder note for every file of the active group (cached, filled in as ffprobe answers)."""
+    out = {}
+    for n in files():
+        if Path(n).suffix.lower() in AV_EXTS:
+            label, level = decode_note(probe_detail(group_dir() / n))
+            if label:
+                out[n] = {"label": label, "level": level}
+    return jsonify(out)
+
+
 @app.get("/api/modes")
 def api_modes():
     res = cfg["resolution"]
@@ -1297,6 +1402,7 @@ def main():
     mpv.set("volume", cfg["volume"])
     boot_usb = []
     if cfg["autoplay"] and cfg["usb_autoplay"]:            # a drive plugged in at power-on is handled here, not by the watcher
+        wait_for_usb()
         boot_usb = [g for d in usb_drives() for g in usb_groups(d)]
         if boot_usb:
             _boot_drives.update(usb_drives())

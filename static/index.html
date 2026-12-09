@@ -73,6 +73,7 @@ details>summary::before{content:'▸ '}details[open]>summary::before{content:'�
 .cue .go{font-weight:800;letter-spacing:.08em}.cur .go{background:#06280d;border-color:var(--green);color:var(--green)}
 .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fname small{display:block;color:var(--grey);font-size:10px;text-transform:uppercase;letter-spacing:.08em}
+.fname small.cpu{color:var(--orange)}.fname small.heavy{color:var(--red)}
 .del{background:none;border:0;color:var(--grey)}.del:hover{color:var(--red)}
 @media(max-width:520px){.cue .thumb{display:none}.cue{grid-template-columns:30px 54px minmax(0,1fr) auto auto}}
 #drop{border:1px dashed #555;color:var(--grey);text-align:center;padding:14px;margin-top:10px;cursor:pointer;text-transform:uppercase;letter-spacing:.08em;font-size:11px}
@@ -359,7 +360,12 @@ function move(from,to){
   const f=[...S.files];if(from===to||!f[to])return;
   f.splice(to,0,f.splice(from,1)[0]);a('order',f);
 }
-let gdrag=null;
+let gdrag=null,codecInfo={};
+function noteFile(sm,c){sm.textContent=sm.textContent.split(' · ')[0]+' · '+c.label;sm.className=c.level;sm.title=c.level==='heavy'?'The Pi decodes this on the CPU and cannot keep up: convert it to H.264 or H.265':c.level==='cpu'?'Decoded by the CPU (no hardware decoder for this format)':''}
+async function loadCodecs(){
+  try{codecInfo=await (await fetch('/api/codecs')).json()}catch(e){return}
+  document.querySelectorAll('#files small[data-f]').forEach(sm=>{const c=codecInfo[sm.dataset.f];if(c)noteFile(sm,c)});
+}
 async function renGroup(n){
   const t=prompt('Rename group',n);if(t==null)return;
   const to=t.trim();if(!to||to===n)return;
@@ -413,7 +419,7 @@ function lists(){
     const row=el('div','cue'+(f===S.current?' cur':''));
     const img=el('img','thumb');img.loading='lazy';img.alt='';img.src='/api/thumb/'+encodeURIComponent(f)+'?g='+encodeURIComponent(S.group||'');
     const go=el('button','go','GO');go.onclick=()=>a('play',i);
-    const name=el('div','fname',f.replace(/\.[^.]+$/,''));name.title=f;name.append(el('small','',f.split('.').pop()));
+    const name=el('div','fname',f.replace(/\.[^.]+$/,''));name.title=f;{const sm=el('small','',f.split('.').pop());sm.dataset.f=f;name.append(sm);if(codecInfo[f])noteFile(sm,codecInfo[f])}
     const d=el('button','del','✕');d.title='Delete';
     d.onclick=async()=>{if(confirm('Delete '+f+'?')){S=await (await fetch('/api/file/'+encodeURIComponent(f),{method:'DELETE'})).json();render()}};
     const mv=el('div','move');
@@ -426,6 +432,7 @@ function lists(){
     row.ondrop=e=>{if(dragFrom!=null){e.preventDefault();e.stopPropagation();const from=dragFrom;dragFrom=null;move(from,i)}};
     if((S.group||'').startsWith('usb:'))d.style.visibility='hidden';
     row.append(el('div','num',i),img,go,name,mv,d);list.append(row)});
+  if(files.length)loadCodecs();
 }
 $('bar').onclick=e=>{if(S.duration){const r=$('bar').getBoundingClientRect();a('seek',S.duration*(e.clientX-r.left)/r.width)}};
 function upload(fl){
@@ -457,7 +464,8 @@ async function modes(){
   $('rescmd').textContent='ssh -t pi@'+location.hostname+' "sudo bash ~/pi-looper/set-resolution.sh '+m.resolution+'"';
 }
 // CVT 1.2 pixel clock estimate (standard or reduced blanking v1) and basic checks for a custom HDMI mode.
-const RES_LIMITS={minW:640,maxW:4096,minH:200,maxH:2160,minHz:24,maxHz:120,maxClock:600};
+// The only real limit is the HDMI bandwidth of the Pi 4: 600 MHz pixel clock (4096 x 2160 @ 60 Hz is about 567 MHz).
+const RES_LIMITS={maxClock:600};
 function cvtClock(w,h,hz,rb){
   const gran=8,aspect=w/h,vs=Math.abs(aspect-4/3)<.02?4:Math.abs(aspect-16/9)<.02?5:Math.abs(aspect-16/10)<.02?6:Math.abs(aspect-5/4)<.02||Math.abs(aspect-15/9)<.02?7:10;
   if(rb){
@@ -472,14 +480,11 @@ function cvtClock(w,h,hz,rb){
 }
 function checkRes(w,h,hz){
   const L=RES_LIMITS;
-  if(![w,h,hz].every(Number.isInteger))return{ok:false,msg:'Width, height and refresh rate must be whole numbers.'};
+  if(![w,h,hz].every(Number.isInteger)||w<100||h<100||w>9999||h>9999||hz<1||hz>999)return{ok:false,msg:'Enter whole numbers: width and height 100–9999, refresh rate in Hz.'};
   if(w%8)return{ok:false,msg:'Width must be a multiple of 8 (the standard timing formula works in 8-pixel cells). Try '+(w-w%8)+' or '+(w-w%8+8)+'.'};
-  if(w<L.minW||w>L.maxW)return{ok:false,msg:'Width must be '+L.minW+'–'+L.maxW+' px (the Pi 4 outputs up to 4096 × 2160).'};
-  if(h<L.minH||h>L.maxH)return{ok:false,msg:'Height must be '+L.minH+'–'+L.maxH+' px.'};
-  if(hz<L.minHz||hz>L.maxHz)return{ok:false,msg:'Refresh rate must be '+L.minHz+'–'+L.maxHz+' Hz.'};
-  const rb=hz===60,clk=cvtClock(w,h,hz,rb);
-  if(clk>L.maxClock)return{ok:false,msg:'Needs about '+clk.toFixed(1)+' MHz pixel clock, HDMI on the Pi 4 stops at '+L.maxClock+' MHz. Lower the size or the refresh rate.'};
-  return{ok:true,msg:'OK · '+(rb?'CVT reduced blanking':'CVT')+' · about '+clk.toFixed(1)+' MHz pixel clock'};
+  const rb=hz===60,clk=cvtClock(w,h,hz,rb),pc=Math.round(100*clk/L.maxClock);
+  if(clk>L.maxClock)return{ok:false,msg:'Too much for the Pi HDMI: about '+clk.toFixed(1)+' MHz pixel clock, the limit is '+L.maxClock+' MHz ('+pc+'%). Lower the size or the refresh rate.'};
+  return{ok:true,msg:'OK · about '+clk.toFixed(1)+' MHz pixel clock · '+pc+'% of the Pi HDMI limit ('+L.maxClock+' MHz) · '+(rb?'reduced blanking':'standard CVT')};
 }
 
 function resCheck(){

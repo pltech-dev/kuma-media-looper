@@ -342,6 +342,7 @@ nmcli connection add type wifi ifname "$DEV" con-name looper-ap autoconnect "$AU
 
 # the web panel on port 80 instead of 8080 (no port number to type)
 if [ -f /etc/systemd/system/looper.service ]; then
+    sed -i 's/^After=network.target$/After=sysinit.target/' /etc/systemd/system/looper.service   # start without waiting for the network (about 8 s faster)
     mkdir -p /etc/systemd/system/looper.service.d
     printf '[Service]\nEnvironment=LOOPER_WEB_PORT=80\nAmbientCapabilities=CAP_NET_BIND_SERVICE\n' > /etc/systemd/system/looper.service.d/port80.conf
     PORT_CHANGED=1

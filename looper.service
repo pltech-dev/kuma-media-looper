@@ -1,6 +1,7 @@
 [Unit]
 Description=Kuma Media Looper (mpv + web + OSC)
-After=network.target
+# no wait for the network: playback does not need it, and NetworkManager alone takes about 8 s
+After=sysinit.target
 
 [Service]
 User=__USER__
